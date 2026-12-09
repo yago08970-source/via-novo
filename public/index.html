@@ -6,9 +6,9 @@
 <title>Via — Corridas em Boituva</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0b1f14">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="/styles.css?v=3">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body>
 <header class="top">
@@ -23,6 +23,10 @@
 <main>
   <div class="map-wrap">
     <div id="map"></div>
+    <div class="map-controls">
+      <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D">🗺️ 3D</button>
+      <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte">🧭 Norte</button>
+    </div>
     <div class="map-badge"><span class="dot"></span> Boituva • SP — toque no mapa para marcar um ponto</div>
   </div>
 
@@ -306,7 +310,7 @@
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=3"></script>
+<script src="/app.js?v=4"></script>
 <script>
 // Abas internas + tema escuro do motorista + gráfico do admin (só visual, não mexe na API).
 (function () {

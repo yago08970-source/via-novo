@@ -3,8 +3,15 @@
 const $ = id => document.getElementById(id);
 const BRL = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const BOITUVA = [-23.2833, -47.6722];
+const BOITUVA_LNGLAT = [-47.6722, -23.2833]; // MapLibre usa [lng, lat]
+// Mapa 3D (MapLibre GL, sem chave de API): estilo vetorial claro/escuro do OpenFreeMap.
+const MAP_STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
+const MAP_PITCH_3D = 60;
 let role = 'passenger';
-let map, fromMarker, toMarker, routeLine;
+let map, fromMarker, toMarker, routeLine, gpsMarker;
+let mapIs3D = true, mapStyleNow = 'light', mapReady = false, nearbyMarkers = [], adminMarkers = [];
+let mapEngine = 'maplibre';
 let from = null, to = null, routeInfo = null;
 let passenger = JSON.parse(localStorage.getItem('via_novo_passenger') || 'null');
 let driver = JSON.parse(localStorage.getItem('via_novo_driver') || 'null');
@@ -34,26 +41,89 @@ function playOfferSound() {
   } catch {}
 }
 
-// ---- mapa ----
+// ---- mapa 3D (MapLibre GL, estilo Uber) ----
+function bearingBetween(aLat, aLng, bLat, bLng) {
+  const dLng = (bLng - aLng) * Math.PI / 180;
+  const la1 = aLat * Math.PI / 180, la2 = bLat * Math.PI / 180;
+  const y = Math.sin(dLng) * Math.cos(la2);
+  const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLng);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function makePinEl(cls, label) {
+  const el = document.createElement('div');
+  el.className = 'map-pin ' + cls;
+  el.textContent = label;
+  return el;
+}
+// Prédios em 3D: o estilo claro (liberty) já traz a camada building-3d;
+// o escuro não — aí a camada é criada a partir dos dados de prédios do OpenMapTiles.
+function addBuildings3D(m, dark) {
+  try {
+    if (m.getLayer('building-3d')) {
+      m.setPaintProperty('building-3d', 'fill-extrusion-color', dark ? '#3f4756' : 'hsl(35,8%,85%)');
+      m.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.85);
+      return;
+    }
+    if (m.getLayer('building')) {
+      m.addLayer({
+        id: 'building-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building',
+        minzoom: 14, filter: ['!', ['has', 'hide_3d']],
+        paint: {
+          'fill-extrusion-base': ['get', 'render_min_height'],
+          'fill-extrusion-color': dark ? '#3f4756' : 'hsl(35,8%,85%)',
+          'fill-extrusion-height': ['get', 'render_height'],
+          'fill-extrusion-opacity': 0.85
+        }
+      });
+    }
+  } catch {}
+}
+// Camadas próprias do Via (rota etc.) — precisam ser recriadas a cada troca de estilo.
+function ensureMapLayers(m) {
+  try {
+    if (!m.getSource('via-route')) m.addSource('via-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#16a34a', 'line-width': 5, 'line-opacity': 0.95 } });
+    addBuildings3D(m, mapStyleNow === 'dark');
+    try { if (m.setFog) m.setFog({ range: [0.5, 10], color: mapStyleNow === 'dark' ? '#0b1220' : '#dbe7f3', 'horizon-blend': 0.1, 'high-color': '#8fb8dd', 'space-color': '#0b1220', 'star-intensity': 0 }); } catch {}
+  } catch {}
+}
 function initMap() {
-  map = L.map('map').setView(BOITUVA, 14);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-  map.on('click', e => {
-    if (!from) setFrom(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
-    else setTo(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
+  if (!window.maplibregl) { initLeafletFallback(); return; } // CDN indisponível: volta ao 2D.
+  mapEngine = 'maplibre';
+  map = new maplibregl.Map({
+    container: 'map', style: MAP_STYLE_LIGHT, center: BOITUVA_LNGLAT, zoom: 14.5,
+    pitch: MAP_PITCH_3D, bearing: 0, maxPitch: 75,
+    attributionControl: { compact: true }, dragRotate: true, touchPitch: true
   });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+  map.on('load', () => { mapReady = true; ensureMapLayers(map); });
+  map.on('style.load', () => { mapReady = true; ensureMapLayers(map); if (routeInfo && routeInfo.geometry) setRouteData(routeInfo.geometry); });
+  map.on('click', e => {
+    const { lat, lng } = e.lngLat;
+    if (!from) setFrom(lat, lng, 'Ponto no mapa');
+    else setTo(lat, lng, 'Ponto no mapa');
+  });
+}
+function setRouteData(geometry) {
+  if (!map || !mapReady || !map.getSource || !map.getSource('via-route')) return;
+  map.getSource('via-route').setData({ type: 'Feature', geometry, properties: {} });
 }
 function setFrom(lat, lng, label) {
   from = { lat, lng, label };
   $('from-label').textContent = label;
-  if (fromMarker) map.removeLayer(fromMarker);
-  fromMarker = L.marker([lat, lng]).addTo(map).bindPopup('Origem: ' + label).openPopup();
-  map.setView([lat, lng], 15); drawRoute(); loadNearbyDrivers();
+  if (fromMarker) fromMarker.remove();
+  fromMarker = new maplibregl.Marker({ element: makePinEl('pin-from', '●'), anchor: 'bottom' })
+    .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Origem: ' + label)).addTo(map);
+  if (gpsMarker) gpsMarker.remove();
+  gpsMarker = new maplibregl.Marker({ element: makePinEl('gps-dot', ''), anchor: 'center' }).setLngLat([lng, lat]).addTo(map);
+  if (map.easeTo) map.easeTo({ center: [lng, lat], zoom: 15, pitch: mapIs3D ? MAP_PITCH_3D : 0, duration: 800 });
+  drawRoute(); loadNearbyDrivers();
 }
 function setTo(lat, lng, label) {
   to = { lat, lng, label };
-  if (toMarker) map.removeLayer(toMarker);
-  toMarker = L.marker([lat, lng]).addTo(map).bindPopup('Destino: ' + label).openPopup();
+  if (toMarker) toMarker.remove();
+  toMarker = new maplibregl.Marker({ element: makePinEl('pin-to', '●'), anchor: 'bottom' })
+    .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Destino: ' + label)).addTo(map);
   drawRoute();
 }
 async function drawRoute() {
@@ -61,9 +131,78 @@ async function drawRoute() {
   try {
     const r = await api(`/api/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`);
     routeInfo = r;
-    if (routeLine) map.removeLayer(routeLine);
-    if (r.geometry) routeLine = L.geoJSON(r.geometry, { style: { color: '#16a34a', weight: 5 } }).addTo(map);
+    if (r.geometry) {
+      setRouteData(r.geometry);
+      const coords = r.geometry.coordinates;
+      const lngs = coords.map(c => c[0]), lats = coords.map(c => c[1]);
+      const b = bearingBetween(coords[0][1], coords[0][0], coords[coords.length - 1][1], coords[coords.length - 1][0]);
+      if (map.fitBounds) map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 60, duration: 900, pitch: mapIs3D ? MAP_PITCH_3D : 0, bearing: mapIs3D ? b : 0 });
+    }
   } catch {}
+}
+// Liga/desliga o 3D e aponta o mapa para o norte — botões no canto do mapa.
+function toggleMap3D() {
+  mapIs3D = !mapIs3D;
+  const btn = $('map-3d-btn'); if (btn) btn.textContent = mapIs3D ? '🗺️ 3D' : '🗺️ 2D';
+  if (map && map.easeTo) map.easeTo({ pitch: mapIs3D ? MAP_PITCH_3D : 0, duration: 700 });
+  toast(mapIs3D ? 'Mapa 3D ativado.' : 'Mapa 2D (de cima).');
+}
+function resetMapNorth() {
+  if (map && map.easeTo) map.easeTo({ bearing: 0, pitch: mapIs3D ? MAP_PITCH_3D : 0, duration: 700 });
+  toast('Mapa apontado para o norte.');
+}
+// Estilo escuro no lado do motorista, claro nos demais.
+function setMapStyleForRole(r) {
+  const want = r === 'driver' ? 'dark' : 'light';
+  if (!map || !map.setStyle || mapStyleNow === want) return;
+  mapStyleNow = want;
+  map.setStyle(want === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT);
+}
+// Fallback 2D (Leaflet) — só se o CDN do MapLibre não carregar. O mapa nunca fica em branco.
+function initLeafletFallback() {
+  mapEngine = 'leaflet';
+  const css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+  document.head.appendChild(css);
+  const s = document.createElement('script');
+  s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  s.onload = () => {
+    map = L.map('map').setView(BOITUVA, 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    map.on('click', e => {
+      if (!from) setFrom(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
+      else setTo(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
+    });
+    mapReady = true;
+    const btn = $('map-3d-btn'); if (btn) btn.style.display = 'none';
+    toast('Mapa 3D indisponível no momento — usando mapa 2D.');
+  };
+  s.onerror = () => { $('map').innerHTML = '<p class="mut" style="padding:16px">Não foi possível carregar o mapa. Verifique a conexão e recarregue.</p>'; };
+  document.head.appendChild(s);
+  // Versões Leaflet das funções do mapa (substituem as do MapLibre).
+  setFrom = function (lat, lng, label) {
+    from = { lat, lng, label };
+    $('from-label').textContent = label;
+    if (fromMarker) map.removeLayer(fromMarker);
+    fromMarker = L.marker([lat, lng]).addTo(map).bindPopup('Origem: ' + label).openPopup();
+    map.setView([lat, lng], 15); drawRoute(); loadNearbyDrivers();
+  };
+  setTo = function (lat, lng, label) {
+    to = { lat, lng, label };
+    if (toMarker) map.removeLayer(toMarker);
+    toMarker = L.marker([lat, lng]).addTo(map).bindPopup('Destino: ' + label).openPopup();
+    drawRoute();
+  };
+  drawRoute = async function () {
+    if (!from || !to) return;
+    try {
+      const r = await api(`/api/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`);
+      routeInfo = r;
+      if (routeLine) map.removeLayer(routeLine);
+      if (r.geometry) routeLine = L.geoJSON(r.geometry, { style: { color: '#16a34a', weight: 5 } }).addTo(map);
+    } catch {}
+  };
+  clearDest = function () { to = null; if (toMarker) map.removeLayer(toMarker); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); };
 }
 function useGPS() {
   if (!navigator.geolocation) return toast('GPS não disponível neste aparelho.');
@@ -73,7 +212,7 @@ function useGPS() {
     catch { setFrom(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`); }
   }, () => toast('Permita o GPS para usar sua localização.'));
 }
-function clearDest() { to = null; if (toMarker) map.removeLayer(toMarker); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); }
+function clearDest() { to = null; if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); if (map && map.getSource && map.getSource('via-route')) map.getSource('via-route').setData({ type: 'FeatureCollection', features: [] }); }
 
 // Busca de endereço (Nominatim) com sugestões ao digitar.
 let destTimer = null;
@@ -100,6 +239,7 @@ document.querySelectorAll('.roles button').forEach(b => b.onclick = () => {
   role = b.dataset.role;
   document.querySelectorAll('.roles button').forEach(x => x.classList.toggle('active', x === b));
   ['passenger', 'driver', 'admin'].forEach(r => $('panel-' + r).classList.toggle('hidden', r !== role));
+  setMapStyleForRole(role); // mapa escuro 3D no lado do motorista, claro nos demais.
   if (role === 'admin') refreshAdmin();
 });
 
@@ -231,7 +371,15 @@ async function loadNearbyDrivers() {
   try {
     const ds = await api(`/api/drivers/nearby?lat=${from.lat}&lng=${from.lng}`);
     $('nearby-drivers').innerHTML = ds.map(d => `<span class="pill ok">${d.name} • ${d.carModel} • ${d.distanceKm} km</span>`).join(' ') || '<p class="mut">Nenhum motorista online por perto.</p>';
-    ds.forEach(d => { if (d.lat) L.marker([d.lat, d.lng]).addTo(map).bindPopup(d.name + ' • ' + d.carModel); });
+    nearbyMarkers.forEach(m => m.remove()); nearbyMarkers = [];
+    ds.forEach(d => {
+      if (!d.lat) return;
+      if (mapEngine === 'maplibre' && map) {
+        nearbyMarkers.push(new maplibregl.Marker({ element: makePinEl('car-marker', '🚗'), anchor: 'center' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
+      } else if (mapEngine === 'leaflet' && map) {
+        nearbyMarkers.push(L.marker([d.lat, d.lng]).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
+      }
+    });
   } catch {}
 }
 async function showCategories() {
@@ -477,15 +625,45 @@ async function importCSV() {
     refreshAdmin();
   } catch (e) { toast(e.message); }
 }
-function renderAdminMap() {
-  if (!adminMap) {
-    adminMap = L.map('admin-map').setView(BOITUVA, 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(adminMap);
+function ensureAdminMapLayers() {
+  try {
+    if (!adminMap.getSource('via-heat')) adminMap.addSource('via-heat', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!adminMap.getLayer('via-heat')) adminMap.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': 22, 'circle-color': '#f97316', 'circle-opacity': 0.35, 'circle-blur': 0.4 } });
+    addBuildings3D(adminMap, false);
+  } catch {}
+}
+function updateAdminMapData() {
+  if (!overview || !adminMap) return;
+  if (adminMap.resize) adminMap.resize();
+  adminMarkers.forEach(m => m.remove()); adminMarkers = [];
+  if (mapEngine === 'maplibre' && adminMap.getSource) {
+    if (adminMap.getSource('via-heat')) adminMap.getSource('via-heat').setData({ type: 'FeatureCollection', features: overview.rides.slice(0, 20).map(r => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [r.fromLng, r.fromLat] }, properties: {} })) });
+    overview.drivers.filter(d => d.online && d.lat).forEach(d => {
+      adminMarkers.push(new maplibregl.Marker({ element: makePinEl('car-marker', '🚗'), anchor: 'center' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap));
+    });
+  } else if (mapEngine === 'leaflet' && adminMap.eachLayer) {
+    adminMap.eachLayer(l => { if (l instanceof L.Marker || l instanceof L.Circle) adminMap.removeLayer(l); });
+    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng]).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
+    // Calor da demanda: círculos nos embarques recentes.
+    overview.rides.slice(0, 20).forEach(r => L.circle([r.fromLat, r.fromLng], { radius: 300, color: '#f97316', fillOpacity: 0.3 }).addTo(adminMap));
   }
-  adminMap.eachLayer(l => { if (l instanceof L.Marker || l instanceof L.Circle) adminMap.removeLayer(l); });
-  overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng]).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
-  // Calor da demanda: círculos nos embarques recentes.
-  overview.rides.slice(0, 20).forEach(r => L.circle([r.fromLat, r.fromLng], { radius: 300, color: '#f97316', fillOpacity: 0.3 }).addTo(adminMap));
+}
+function renderAdminMap() {
+  if (!overview) return;
+  if (!adminMap) {
+    if (window.maplibregl) {
+      adminMap = new maplibregl.Map({ container: 'admin-map', style: MAP_STYLE_LIGHT, center: BOITUVA_LNGLAT, zoom: 13, pitch: 55, maxPitch: 75, attributionControl: { compact: true } });
+      adminMap.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      adminMap.on('load', () => { ensureAdminMapLayers(); updateAdminMapData(); });
+      adminMap.on('style.load', () => { ensureAdminMapLayers(); updateAdminMapData(); });
+      return;
+    }
+    if (window.L) {
+      adminMap = L.map('admin-map').setView(BOITUVA, 13);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(adminMap);
+    } else return; // MapLibre ainda carregando; tenta de novo no próximo refresh.
+  }
+  updateAdminMapData();
 }
 
 // ---- polling (4 s): ofertas do motorista, status da corrida, GPS ----

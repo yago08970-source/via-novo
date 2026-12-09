@@ -94,6 +94,20 @@ Resultado da última rodada: **22 PASS, 0 FAIL** (test-flow) e **43 PASS, 0 FAIL
 - Import CSV: 2 passageiros importados; overview final: 2 motoristas,
   3 passageiros, 1 corrida concluída, R$ 50,00 recarregados, R$ 23,81 abatidos
 
+## Mapa 3D (estilo Uber)
+
+Mapa vetorial 3D com **MapLibre GL JS 4.7.1** (grátis, sem chave de API), estilos
+do **OpenFreeMap** (`liberty` claro para o passageiro/admin, `dark` escuro para
+o motorista): visão inclinada (~60°), prédios em 3D (camada `building-3d`, que
+já vem no estilo claro e é criada no escuro), névoa/atmosfera, rota com a
+câmera girando na direção da viagem e botões **3D/2D** e **Norte** no mapa. O
+mapa do admin também é 3D, com motoristas online e calor da demanda. Se o CDN
+do MapLibre não carregar, o app cai para o mapa 2D antigo (Leaflet + OSM) para
+o mapa nunca ficar em branco. Limite honesto: Boituva é uma cidade pequena e
+tem poucos prédios mapeados com altura no OpenStreetMap, então o 3D aparece
+mais nas ruas e construções do centro do que nos bairros — em São Paulo, por
+exemplo, os prédios 3D são bem mais densos.
+
 ## O que ainda falta / limites (honesto)
 
 - **Sem gateway real de Pix/cartão:** a recarga e o pagamento são só
@@ -104,6 +118,6 @@ Resultado da última rodada: **22 PASS, 0 FAIL** (test-flow) e **43 PASS, 0 FAIL
   precisa de conta de desenvolvedor Google (US$ 25, uma vez) e build Android.
 - **Sem entregas/frete:** só corridas de passageiro (o TruHail tem também).
 - **Rota:** depende do OSRM gratuito; se ele cair, o preço usa a estimativa.
-- **Não publicado:** nada foi enviado ao GitHub nem ao Railway. Para subir,
-  é só publicar esta pasta (o servidor já lê `PORT` e usa `app.db` local;
-  num host com disco efêmero, use um volume persistente como no Via).
+- **Publicado:** repositório https://github.com/yago08970-source/via-novo e
+  Railway https://via-novo-production-91550f18.up.railway.app/ (volume
+  persistente `via-novo-db` em `/data`, `APP_DB_PATH=/data/app.db`).
