@@ -1,0 +1,8 @@
+{
+  "name": "via-novo",
+  "version": "1.0.0",
+  "description": "Via (novo) - app de corrida estilo TruHail para Boituva/SP",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=22" }
+}

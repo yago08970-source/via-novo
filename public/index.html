@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Via — Corridas em Boituva</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/styles.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">🚗 <b>Via</b> <span class="mut">Corridas em Boituva/SP</span></div>
+  <nav class="roles">
+    <button data-role="passenger" class="active">Passageiro</button>
+    <button data-role="driver">Motorista</button>
+    <button data-role="admin">Admin</button>
+  </nav>
+</header>
+
+<main>
+  <div id="map"></div>
+
+  <!-- ============ PASSAGEIRO ============ -->
+  <section id="panel-passenger" class="sheet">
+    <div id="pax-auth">
+      <h2>Para onde vamos?</h2>
+      <div class="row"><input id="pax-name" placeholder="Seu nome"><input id="pax-cpf" placeholder="CPF"></div>
+      <div class="row"><input id="pax-phone" placeholder="Telefone (WhatsApp)"><button class="btn green" onclick="registerPassenger()">Cadastrar / Entrar</button></div>
+      <p class="mut" id="pax-who"></p>
+    </div>
+    <div id="pax-ride" class="hidden">
+      <label>Origem <span class="mut" id="from-label">— toque no mapa ou use o GPS</span></label>
+      <div class="row"><button class="btn" onclick="useGPS()">📍 Minha localização</button><button class="btn" onclick="clearDest()">✕ Limpar</button></div>
+      <label>Destino</label>
+      <input id="dest-input" placeholder="Digite o endereço em Boituva..." autocomplete="off">
+      <div id="dest-suggest" class="suggest"></div>
+      <div class="row">
+        <select id="pay-method"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option></select>
+        <button class="btn black big" onclick="showCategories()">Ver preços e pedir</button>
+      </div>
+      <div id="category-picker" class="hidden">
+        <h3>Escolher uma viagem</h3>
+        <div id="category-list"></div>
+      </div>
+      <div id="pax-status"></div>
+      <div id="pax-code" class="code hidden">Código de embarque: <b id="pax-code-num"></b><br><span class="mut">Passe este código ao motorista para a viagem começar.</span></div>
+      <div id="pax-chat" class="hidden">
+        <h3>Chat com o motorista <span class="mut">(sem mostrar telefone)</span></h3>
+        <div id="chat-box" class="chat"></div>
+        <div class="row"><input id="chat-input" placeholder="Escreva..."><button class="btn" onclick="sendChat('passenger')">Enviar</button></div>
+        <div class="row"><a class="btn red" href="tel:190">🚨 190 Polícia</a><a class="btn red" href="tel:192">🚨 192 SAMU</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MOTORISTA ============ -->
+  <section id="panel-driver" class="sheet hidden">
+    <div id="drv-auth">
+      <h2>Via Motorista</h2>
+      <div id="drv-login">
+        <input id="drv-id" placeholder="E-mail ou telefone">
+        <input id="drv-pass" type="password" placeholder="Senha">
+        <button class="btn black big" onclick="loginDriver()">Entrar</button>
+        <p class="mut">Ainda não tem conta? <a href="#" onclick="toggleDriverRegister(event)">Cadastrar</a></p>
+      </div>
+      <div id="drv-register" class="hidden">
+        <input id="d-name" placeholder="Nome completo"><input id="d-phone" placeholder="Telefone">
+        <div class="row"><input id="d-email" placeholder="E-mail"><input id="d-pass" type="password" placeholder="Senha"></div>
+        <div class="row"><input id="d-cpf" placeholder="CPF"><input id="d-cnh" placeholder="CNH"></div>
+        <div class="row"><input id="d-car" placeholder="Carro (ex.: HB20 branco)"><input id="d-plate" placeholder="Placa"></div>
+        <p class="mut">Documentos (foto): CRLV e foto do carro — opcionais no cadastro rápido.</p>
+        <button class="btn green big" onclick="registerDriver()">Cadastrar como motorista</button>
+        <p class="mut"><a href="#" onclick="toggleDriverRegister(event)">Voltar ao login</a></p>
+      </div>
+      <p class="mut" id="drv-who"></p>
+    </div>
+    <div id="drv-main" class="hidden">
+      <div class="row between"><b id="drv-name"></b><span id="drv-credit" class="pill ok"></span></div>
+      <div class="row">
+        <button id="online-btn" class="btn green big" onclick="toggleOnline()">Ficar online</button>
+        <button class="btn" onclick="recharge()">＋ Recarregar R$ 50 (Pix)</button>
+      </div>
+      <p class="mut">Online = você recebe ofertas. GPS atualiza a cada 4 s. Sem crédito suficiente você não consegue aceitar corrida.</p>
+      <h3>Ofertas de corrida</h3>
+      <div id="drv-offers"><p class="mut">Nenhuma oferta no momento.</p></div>
+      <div id="drv-active" class="hidden">
+        <h3>Corrida ativa <span id="drv-ride-status" class="pill"></span></h3>
+        <div id="drv-ride-info"></div>
+        <div class="row"><input id="board-code" placeholder="Código de embarque (4 dígitos)" maxlength="4"><button class="btn black" onclick="startRide()">Iniciar viagem</button></div>
+        <div class="row"><button class="btn" onclick="arrivedRide()">Cheguei no embarque</button><button class="btn green" onclick="completeRide()">Concluir viagem</button></div>
+        <div id="drv-chat-wrap" class="hidden">
+          <h3>Chat com o passageiro</h3>
+          <div id="chat-box-drv" class="chat"></div>
+          <div class="row"><input id="chat-input-drv" placeholder="Escreva..."><button class="btn" onclick="sendChat('driver')">Enviar</button></div>
+        </div>
+        <div class="row"><a class="btn red" href="tel:190">🚨 190</a><a class="btn red" href="tel:192">🚨 192</a></div>
+      </div>
+      <div id="drv-history"></div>
+    </div>
+  </section>
+
+  <!-- ============ ADMIN ============ -->
+  <section id="panel-admin" class="sheet hidden">
+    <h2>Admin — Via</h2>
+    <div id="admin-stats" class="card"></div>
+    <h3>Tarifas e categorias</h3>
+    <div class="row"><input id="set-base" type="number" placeholder="Base (centavos, ex. 500)"><input id="set-perkm" type="number" placeholder="Por km (centavos, ex. 200)"><button class="btn" onclick="saveSettings()">Salvar tarifa</button></div>
+    <div id="admin-cats"></div>
+    <h3>Motoristas (aprovar com documentos)</h3>
+    <div id="admin-drivers"></div>
+    <h3>Passageiros</h3>
+    <div id="admin-passengers"></div>
+    <h3>Mapa ao vivo da frota + calor da demanda</h3>
+    <p class="mut">Pontos vermelhos = motoristas online. Círculos laranja = onde houve pedidos recentes (calor da demanda).</p>
+    <div id="admin-map" style="height:280px;border-radius:12px"></div>
+    <h3>Corridas</h3>
+    <div id="admin-rides"></div>
+    <h3>Importar por CSV</h3>
+    <p class="mut">Motoristas: nome,telefone,cpf,cnh,carro,placa,email,senha (um por linha). Passageiros: nome,cpf,telefone.</p>
+    <div class="row"><select id="import-kind"><option value="drivers">Motoristas</option><option value="passengers">Passageiros</option></select><button class="btn" onclick="importCSV()">Importar</button></div>
+    <textarea id="import-csv" rows="4" placeholder="Cole o CSV aqui..."></textarea>
+    <p id="import-result" class="mut"></p>
+    <h3>Movimentações (carteira)</h3>
+    <div id="admin-transactions"></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+<audio id="offer-sound" preload="auto"></audio>
+<script src="/app.js?v=1"></script>
+</body>
+</html>

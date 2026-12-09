@@ -1,0 +1,97 @@
+# Via (novo) — app de corrida, estilo TruHail
+
+App de corrida **novo, do zero e separado do Via** (não mexe no Via nem no
+banco dele). Marca "Via" (mesma marca do app antigo, mas código novo e separado), para Boituva/SP, com os comandos
+do TruHail: tarifa negociada/contraproposta, código de embarque, categorias,
+despacho automático para o motorista mais próximo, painel admin com mapa ao
+vivo, Pix/cartão/dinheiro, carteira do motorista e chat no app.
+
+## Como rodar (grátis, sem mensalidade)
+
+Só Node.js 22+ — **nenhuma dependência npm**. O servidor usa só módulos
+embutidos (`node:http`, `node:sqlite`, `node:crypto`).
+
+```bash
+cd novo-app-corrida
+node server.js
+# abre http://localhost:3000
+# outra porta: PORT=8080 node server.js
+```
+
+Banco SQLite próprio: `app.db` nesta pasta (criado sozinho na 1ª vez).
+Mapa: Leaflet + OpenStreetMap (sem chave de API). Rota de rua real via
+OSRM (grátis); se o OSRM falhar, usa estimativa (linha reta × 1,3).
+Endereço: busca e reverso via Nominatim/OpenStreetMap (sem chave).
+
+## Os 3 lados (mesmo sistema, painéis separados)
+
+- **Passageiro:** cadastro (nome, CPF, telefone, foto), origem pelo GPS com
+  endereço de rua real, destino digitado com sugestões, preço ANTES de pedir,
+  tela "Escolher uma viagem" com categorias, código de embarque de 4 dígitos,
+  chat com o motorista (sem mostrar telefone), avaliação por estrelas.
+- **Motorista:** cadastro (nome, telefone, e-mail + senha, CPF, CNH, carro,
+  placa, CRLV e foto do carro), login por e-mail OU telefone + senha
+  (senha com scrypt+salt, nunca devolvida na API), sessão salva no celular,
+  admin precisa aprovar antes de ficar online, online/offline com GPS ao
+  vivo (atualiza a cada 4 s), oferta toca (som + vibração) com contagem de
+  30 s, carteira com recarga e histórico.
+- **Admin:** estatísticas, aprovar/rejeitar motoristas com documentos,
+  bloquear/desbloquear passageiros, definir tarifa base e por km, gerenciar
+  categorias, mapa ao vivo da frota + calor da demanda (embarques recentes),
+  lista de corridas e movimentações, importar motoristas/passageiros por CSV.
+
+## Recursos estilo TruHail
+
+| Recurso | Como funciona aqui |
+|---|---|
+| Tarifa negociada | Motorista aceita o valor sugerido ou faz contraproposta em 1 toque; o passageiro vê as ofertas e escolhe uma (`POST /api/rides/:id/counteroffer`, `POST /api/offers/:id/accept`) |
+| Código de embarque | Cada corrida gera um código de 4 dígitos; a viagem só inicia com o código certo (`POST /api/rides/:id/start` — código errado = 403) |
+| Categorias | Econômico (R$ 5,00 + R$ 2,00/km) e Conforto (×1,5). Admin pode criar/editar |
+| Despacho automático | O pedido vai primeiro para o motorista online aprovado mais próximo (haversine); sem resposta em 30 s, despacha para o próximo (`POST /api/rides/:id/dispatch-next`) |
+| Carteira do motorista | Recarga (Pix registrado), valor da corrida abatido do crédito ao concluir; sem crédito suficiente o aceite é bloqueado (402) |
+| Chat no app | Mensagens por corrida, passageiro ↔ motorista, sem expor telefone |
+| Emergência | Botões 190 Polícia e 192 SAMU no passageiro e no motorista |
+| Pagamentos | Pix, dinheiro e cartão (registrados; sem gateway real) |
+
+## Fluxo da corrida
+
+`pedido → oferta/contraproposta → aceita → motorista a caminho (mapa ao
+vivo, ETA) → chegou → código de embarque → em andamento → concluída →
+valor abatido do crédito → avaliação mútua (estrelas)`
+
+## Teste (dados falsos, já rodado)
+
+```bash
+PORT=3101 node server.js   # em um terminal
+node test-flow.mjs http://localhost:3101   # em outro
+```
+
+Resultado da última rodada: **22 PASS, 0 FAIL**.
+
+- Motorista cadastrado → aprovado pelo admin → recarga R$ 50 (crédito 5.000)
+- Senha errada = **401**; login por telefone OK
+- Corrida Centro → Bairro Teste, Boituva: **6,91 km, 13 min, rota OSRM**,
+  tarifa sugerida **R$ 18,81** (Econômico: 500 + 200×6,91)
+- Despacho automático para o motorista mais próximo (0 km)
+- Contraproposta do motorista: **R$ 23,81** → passageiro aceitou
+- Código de embarque errado = **403**; código certo (**3879**) iniciou a viagem
+- Chat passageiro → motorista OK; avaliação 5★ OK
+- Conclusão: crédito **R$ 50,00 → R$ 26,19** (abatidos exatos R$ 23,81)
+- 2ª corrida (Conforto, 4,28 km, R$ 20,33) com motorista de crédito R$ 0:
+  aceite bloqueado = **402** "Crédito insuficiente"
+- Import CSV: 2 passageiros importados; overview final: 2 motoristas,
+  3 passageiros, 1 corrida concluída, R$ 50,00 recarregados, R$ 23,81 abatidos
+
+## O que ainda falta / limites (honesto)
+
+- **Sem gateway real de Pix/cartão:** a recarga e o pagamento são só
+  registros no app; o dinheiro real precisa ir para a chave Pix do dono
+  (igual ao Via hoje). Para Pix automático, falta integrar Mercado Pago.
+- **Sem notificações push:** a oferta toca/vibra só com o app aberto.
+- **Sem APK na Play Store:** é um PWA instalável pelo navegador; o APK
+  precisa de conta de desenvolvedor Google (US$ 25, uma vez) e build Android.
+- **Sem entregas/frete:** só corridas de passageiro (o TruHail tem também).
+- **Rota:** depende do OSRM gratuito; se ele cair, o preço usa a estimativa.
+- **Não publicado:** nada foi enviado ao GitHub nem ao Railway. Para subir,
+  é só publicar esta pasta (o servidor já lê `PORT` e usa `app.db` local;
+  num host com disco efêmero, use um volume persistente como no Via).
