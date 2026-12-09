@@ -9,13 +9,16 @@ let from = null, to = null, routeInfo = null;
 let passenger = JSON.parse(localStorage.getItem('via_novo_passenger') || 'null');
 let driver = JSON.parse(localStorage.getItem('via_novo_driver') || 'null');
 let rideId = null, overview = null, lastOfferIds = new Set(), adminMap = null, pollTimer = null;
+let adminPassword = localStorage.getItem('via_novo_admin_pass') || '';
 
 async function api(path, method = 'GET', body) {
+  if (body && path.startsWith('/api/admin/') && adminPassword) body.adminPassword = adminPassword;
   const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
   return j;
 }
+function saveAdminPass() { adminPassword = $('admin-pass').value.trim(); localStorage.setItem('via_novo_admin_pass', adminPassword); toast(adminPassword ? 'Senha do admin salva neste aparelho.' : 'Senha limpa.'); refreshAdmin(); }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
 // Som da oferta (WebAudio, sem arquivo) + vibração, estilo Uber/TruHail.
 function playOfferSound() {
@@ -45,7 +48,7 @@ function setFrom(lat, lng, label) {
   $('from-label').textContent = label;
   if (fromMarker) map.removeLayer(fromMarker);
   fromMarker = L.marker([lat, lng]).addTo(map).bindPopup('Origem: ' + label).openPopup();
-  map.setView([lat, lng], 15); drawRoute();
+  map.setView([lat, lng], 15); drawRoute(); loadNearbyDrivers();
 }
 function setTo(lat, lng, label) {
   to = { lat, lng, label };
@@ -103,15 +106,133 @@ document.querySelectorAll('.roles button').forEach(b => b.onclick = () => {
 // ---- passageiro ----
 async function registerPassenger() {
   try {
-    const { passenger: p } = await api('/api/passengers/register', 'POST', { name: $('pax-name').value.trim(), cpf: $('pax-cpf').value.trim(), phone: $('pax-phone').value.trim() });
+    const { passenger: p } = await api('/api/passengers/register', 'POST', { name: $('pax-name').value.trim(), cpf: $('pax-cpf').value.trim(), phone: $('pax-phone').value.trim(), email: $('pax-email').value.trim(), password: $('pax-pass').value, referralCode: $('pax-referral').value.trim() });
     passenger = p; localStorage.setItem('via_novo_passenger', JSON.stringify(p));
     applyPassenger(); toast('Passageiro cadastrado!');
   } catch (e) { toast(e.message); }
 }
+async function loginPassenger() {
+  try {
+    const { passenger: p } = await api('/api/passengers/login', 'POST', { identifier: $('pax-email').value.trim() || $('pax-phone').value.trim(), password: $('pax-pass').value });
+    passenger = p; localStorage.setItem('via_novo_passenger', JSON.stringify(p));
+    applyPassenger(); toast('Bem-vindo, ' + p.name + '!');
+  } catch (e) { toast(e.message); }
+}
+async function forgotPassenger(e) {
+  e.preventDefault();
+  try {
+    const r = await api('/api/passengers/forgot', 'POST', { identifier: $('pax-forgot-id').value.trim() || $('pax-email').value.trim() || $('pax-phone').value.trim() });
+    $('pax-recovery-out').textContent = 'Seu código de recuperação é ' + r.recoveryCode + ' (válido 30 min). Digite-o acima com a nova senha.';
+    $('pax-reset-code').value = r.recoveryCode;
+    toast('Código de recuperação gerado.');
+  } catch (e) { toast(e.message); }
+}
+async function resetPassenger() {
+  try {
+    await api('/api/passengers/reset', 'POST', { identifier: $('pax-forgot-id').value.trim() || $('pax-email').value.trim() || $('pax-phone').value.trim(), code: $('pax-reset-code').value.trim(), newPassword: $('pax-reset-pass').value });
+    toast('Senha redefinida! Entre com a nova senha.');
+  } catch (e) { toast(e.message); }
+}
+async function deleteMyAccount(e) {
+  e.preventDefault();
+  if (!passenger) return toast('Você não está logado.');
+  if (!confirm('Excluir sua conta? Seus dados pessoais serão apagados e não dá para desfazer.')) return;
+  try { await api(`/api/passengers/${passenger.id}/delete`, 'POST'); passenger = null; localStorage.removeItem('via_novo_passenger'); applyPassenger(); toast('Conta excluída.'); }
+  catch (e) { toast(e.message); }
+}
 function applyPassenger() {
-  if (!passenger) return;
-  $('pax-auth').classList.add('hidden'); $('pax-ride').classList.remove('hidden');
+  if (!passenger) { $('pax-who').textContent = '— não logado'; return; }
   $('pax-who').textContent = 'Logado como ' + passenger.name + ' • ' + passenger.phone;
+  $('pax-refcode').textContent = passenger.referralCode || '—';
+  loadFavorites(); loadPaxHistory(); loadPaxNotif(); loadPaxSupport();
+}
+async function loadFavorites() {
+  if (!passenger) return;
+  try {
+    const favs = await api(`/api/passengers/${passenger.id}/favorites`);
+    $('fav-list').innerHTML = favs.map(f => `<span class="pill" style="cursor:pointer" onclick="useFavorite(${f.lat},${f.lng},'${f.address.replace(/'/g, '')}')">${f.label}: ${f.address}</span>`).join(' ') || '<p class="mut">Nenhum favorito ainda.</p>';
+  } catch {}
+}
+function useFavorite(lat, lng, address) { setTo(lat, lng, address); $('dest-input').value = address; toast('Destino: ' + address); }
+async function addFavorite() {
+  if (!passenger) return toast('Cadastre-se / entre primeiro.');
+  const label = $('fav-label').value.trim(), address = $('fav-address').value.trim();
+  if (!label || !address) return toast('Informe o nome e o endereço do favorito.');
+  try {
+    const list = await api('/api/geocode?q=' + encodeURIComponent(address));
+    if (!list.length) return toast('Endereço não encontrado.');
+    await api(`/api/passengers/${passenger.id}/favorites`, 'POST', { label, address, lat: list[0].lat, lng: list[0].lng });
+    toast('Favorito salvo!'); loadFavorites();
+  } catch (e) { toast(e.message); }
+}
+async function loadPaxHistory() {
+  if (!passenger) return;
+  try {
+    const rides = await api(`/api/passengers/${passenger.id}/rides`);
+    $('pax-history').innerHTML = rides.map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Comprovante</button></div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
+  } catch {}
+}
+async function showReceipt(id) {
+  try {
+    const rc = await api(`/api/rides/${id}/receipt`);
+    const r = rc.ride;
+    toast('Comprovante #' + id);
+    $('pax-history').innerHTML = `<div class="card"><b>Comprovante — Corrida #${r.id}</b><br>Categoria: ${rc.category ? rc.category.name : ''}<br>${r.fromLabel} → ${r.toLabel}<br>Distância: ${r.distanceKm.toFixed(1)} km • Duração: ${r.durationMin} min<br>Tarifa: ${BRL(r.suggestedFareCents)}<br>Desconto (cupom): −${BRL(rc.discountCents)}<br>Comissão do app: ${BRL(rc.commissionCents)}<br><b>Total: ${BRL(r.fareCents)}</b> • Pagamento: ${r.payment}<br>Status: ${r.status}<br><button class="btn" onclick="window.print()">Imprimir</button> <button class="btn" onclick="loadPaxHistory()">Voltar</button></div>` + $('pax-history').innerHTML;
+  } catch (e) { toast(e.message); }
+}
+async function loadPaxNotif() {
+  if (!passenger) return;
+  try {
+    const n = await api(`/api/passengers/${passenger.id}/notifications`);
+    $('pax-notif').innerHTML = n.map(x => `<div class="card">${x.text}<br><span class="mut">${x.createdAt}</span></div>`).join('') || '<p class="mut">Nenhuma notificação.</p>';
+  } catch {}
+}
+async function sendComplaint() {
+  if (!passenger) return toast('Entre primeiro.');
+  try { await api(`/api/rides/${$('complaint-ride').value}/complaint`, 'POST', { role: 'passenger', reporterId: passenger.id, text: $('complaint-text').value }); toast('Denúncia enviada ao admin.'); }
+  catch (e) { toast(e.message); }
+}
+async function sendSupport(who) {
+  const input = who === 'passenger' ? $('pax-support-text') : $('drv-support-text');
+  const id = who === 'passenger' ? passenger?.id : driver?.id;
+  if (!id) return toast('Entre primeiro.');
+  try { await api('/api/support', 'POST', { role: who, senderId: id, text: input.value }); input.value = ''; toast('Mensagem enviada ao suporte.'); if (who === 'passenger') loadPaxSupport(); else loadDrvSupport(); }
+  catch (e) { toast(e.message); }
+}
+async function loadPaxSupport() {
+  if (!passenger) return;
+  try { const m = await api(`/api/support?role=passenger&id=${passenger.id}`); $('pax-support-box').innerHTML = m.map(x => `<div class="${x.isAdminReply ? 'them' : 'me'}"><b>${x.isAdminReply ? 'Admin' : 'Você'}:</b> ${x.text}</div>`).join(''); } catch {}
+}
+async function loadDrvSupport() {
+  if (!driver) return;
+  try { const m = await api(`/api/support?role=driver&id=${driver.id}`); $('drv-support-box').innerHTML = m.map(x => `<div class="${x.isAdminReply ? 'them' : 'me'}"><b>${x.isAdminReply ? 'Admin' : 'Você'}:</b> ${x.text}</div>`).join(''); } catch {}
+}
+async function shareRide() {
+  if (!rideId) return toast('Nenhuma corrida ativa para compartilhar.');
+  try {
+    const data = await api(`/api/rides/${rideId}`);
+    const link = location.origin + '/api/share/' + data.ride.shareCode;
+    $('share-out').innerHTML = `Link: <a href="${link}" target="_blank">${link}</a> — ${data.ride.status} • ${BRL(data.ride.fareCents)}`;
+    if (navigator.clipboard) navigator.clipboard.writeText('Acompanhe minha viagem Via: ' + link).catch(() => {});
+    toast('Link de compartilhamento copiado!');
+  } catch (e) { toast(e.message); }
+}
+async function scheduleRide() {
+  if (!passenger) return toast('Cadastre-se / entre primeiro.');
+  const when = $('sched-datetime').value;
+  if (!when || !from || !to) return toast('Defina origem, destino e data/hora futura.');
+  try {
+    const { ride } = await api('/api/rides/schedule', 'POST', { passengerId: passenger.id, categoryId: 1, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value, scheduledFor: new Date(when).toISOString(), thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim() });
+    toast(`Corrida #${ride.id} agendada para ${new Date(when).toLocaleString('pt-BR')}!`);
+  } catch (e) { toast(e.message); }
+}
+async function loadNearbyDrivers() {
+  if (!from) return;
+  try {
+    const ds = await api(`/api/drivers/nearby?lat=${from.lat}&lng=${from.lng}`);
+    $('nearby-drivers').innerHTML = ds.map(d => `<span class="pill ok">${d.name} • ${d.carModel} • ${d.distanceKm} km</span>`).join(' ') || '<p class="mut">Nenhum motorista online por perto.</p>';
+    ds.forEach(d => { if (d.lat) L.marker([d.lat, d.lng]).addTo(map).bindPopup(d.name + ' • ' + d.carModel); });
+  } catch {}
 }
 async function showCategories() {
   if (!from || !to) return toast('Defina origem (GPS ou toque no mapa) e destino.');
@@ -127,11 +248,12 @@ async function showCategories() {
 }
 async function requestRide(categoryId) {
   try {
-    const { ride, dispatched } = await api('/api/rides/request', 'POST', {
+    const { ride, dispatched, discountCents } = await api('/api/rides/request', 'POST', {
       passengerId: passenger.id, categoryId, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng,
-      fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value });
+      fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value,
+      couponCode: $('coupon-input').value.trim(), thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim() });
     rideId = ride.id;
-    $('pax-status').innerHTML = `<div class="card">Corrida #${ride.id} pedida — <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km<br>
+    $('pax-status').innerHTML = `<div class="card">Corrida #${ride.id} pedida — <b>${BRL(ride.fareCents)}</b>${discountCents ? ' (desconto ' + BRL(discountCents) + ')' : ''} • ${ride.distanceKm.toFixed(1)} km<br>
       ${dispatched ? 'Despachada para o motorista mais próximo: <b>' + dispatched.driverName + '</b> (' + dispatched.distanceKm + ' km de você).' : 'Nenhum motorista online no momento — aguardando.'}
       <br><button class="btn red" onclick="cancelRide()">Cancelar</button></div>`;
     toast('Corrida pedida! Aguardando o motorista.');
@@ -175,9 +297,17 @@ async function registerDriver() {
     const { driver: d } = await api('/api/drivers/register', 'POST', {
       name: $('d-name').value.trim(), phone: $('d-phone').value.trim(), email: $('d-email').value.trim(),
       password: $('d-pass').value, cpf: $('d-cpf').value.trim(), cnh: $('d-cnh').value.trim(),
-      carModel: $('d-car').value.trim(), plate: $('d-plate').value.trim() });
+      carModel: $('d-car').value.trim(), plate: $('d-plate').value.trim(),
+      vehicleType: $('d-vehicle').value, referralCode: $('d-referral').value.trim() });
     driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d));
     applyDriver(); toast('Cadastrado! Aguarde a aprovação do admin para ficar online.');
+  } catch (e) { toast(e.message); }
+}
+async function forgotDriver(e) {
+  e.preventDefault();
+  try {
+    const r = await api('/api/drivers/forgot', 'POST', { identifier: $('drv-id').value.trim() });
+    $('drv-recovery-out').textContent = 'Código: ' + r.recoveryCode + ' (30 min). Peça ao admin para redefinir sua senha com este código.';
   } catch (e) { toast(e.message); }
 }
 async function loginDriver() {
@@ -190,9 +320,30 @@ async function loginDriver() {
 function applyDriver() {
   if (!driver) return;
   $('drv-auth').classList.add('hidden'); $('drv-main').classList.remove('hidden');
-  $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status;
+  $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status + (driver.identityVerified ? ' • ✅ identidade verificada' : '');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
   $('online-btn').textContent = driver.online ? 'Você está online — ficar offline' : 'Ficar online';
+  loadEarnings(); loadDrvNotif(); loadDrvSupport();
+}
+async function loadEarnings() {
+  if (!driver) return;
+  try {
+    const e = await api(`/api/drivers/${driver.id}/earnings`);
+    $('drv-earnings').innerHTML = `Hoje: <b>${BRL(e.day)}</b> • Semana: <b>${BRL(e.week)}</b> • Mês: <b>${BRL(e.month)}</b><br>Avaliação: <b>${e.avgRating}★</b> (${e.ratingsCount} avaliações)`;
+    $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+  } catch {}
+}
+async function loadDrvNotif() {
+  if (!driver) return;
+  try {
+    const n = await api(`/api/drivers/${driver.id}/notifications`);
+    $('drv-notif').innerHTML = n.map(x => `<div class="card">${x.text}<br><span class="mut">${x.createdAt}</span></div>`).join('') || '<p class="mut">Nenhuma notificação.</p>';
+  } catch {}
+}
+async function cancelRideDriver() {
+  if (!rideId) return;
+  try { await api(`/api/rides/${rideId}/cancel`, 'POST', { reason: $('drv-cancel-reason').value.trim() || 'Motorista cancelou', by: 'driver' }); toast('Corrida cancelada.'); }
+  catch (e) { toast(e.message); }
 }
 async function toggleOnline() {
   if (!driver) return;
@@ -269,21 +420,54 @@ async function refreshAdmin() {
   try {
     await refreshOverview();
     const s = overview.stats;
-    $('admin-stats').innerHTML = `Corridas: <b>${s.totalRides}</b> (${s.completedRides} concluídas) • Motoristas online: <b>${s.driversOnline}</b> • Aguardando aprovação: <b>${s.driversPending}</b><br>Total em corridas: <b>${BRL(s.totalFaresCents)}</b> • Recargas: <b>${BRL(s.totalRechargedCents)}</b> • Abatido do crédito: <b>${BRL(s.totalDebitedCents)}</b>`;
-    $('set-base').value = overview.settings.baseCents; $('set-perkm').value = overview.settings.perKmCents;
+    $('admin-stats').innerHTML = `Passageiros: <b>${s.totalPassengers}</b> • Motoristas: <b>${s.totalDrivers}</b> (online <b>${s.driversOnline}</b> / offline <b>${s.driversOffline || 0}</b>, aguardando <b>${s.driversPending}</b>)<br>Corridas: <b>${s.totalRides}</b> (${s.completedRides} concluídas, ${s.cancelledRides || 0} canceladas, ${s.ridesInProgress || 0} em andamento)<br>Faturamento total: <b>${BRL(s.totalRevenueCents || s.totalFaresCents)}</b> • Comissão do app: <b>${BRL(s.commissionTotalCents || 0)}</b> • Valores pendentes: <b>${BRL(s.pendingCents || 0)}</b> • Recargas: <b>${BRL(s.totalRechargedCents)}</b> • Abatido: <b>${BRL(s.totalDebitedCents)}</b> • Estornos: <b>${BRL(s.totalRefundedCents || 0)}</b>`;
+    $('set-base').value = overview.settings.baseCents; $('set-perkm').value = overview.settings.perKmCents; $('set-commission').value = overview.settings.commissionPct || 0;
     $('admin-cats').innerHTML = overview.categories.map(c => `<div class="card"><b>${c.name}</b> — multiplicador ${c.multiplier}% • ${c.active ? 'ativa' : 'inativa'}</div>`).join('');
-    $('admin-drivers').innerHTML = overview.drivers.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span><br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • Crédito ${BRL(d.creditCents)} • ${d.online ? '🟢 online' : 'offline'}<br>
-      ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum motorista.</p>';
-    $('admin-passengers').innerHTML = overview.passengers.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'}<br>${p.phone} • CPF ${p.cpf}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button></div>`).join('') || '<p class="mut">Nenhum passageiro.</p>';
-    $('admin-rides').innerHTML = overview.rides.slice(0, 15).map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}</div>`).join('') || '<p class="mut">Nenhuma corrida.</p>';
-    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('admin-coupons').innerHTML = (overview.coupons || []).map(c => `<div class="card"><b>${c.code}</b> — ${c.kind === 'percent' ? c.value + '%' : BRL(c.value)} • ${c.active ? 'ativo' : 'inativo'} • usado ${c.used}x ${c.active ? `<button class="btn red" onclick="deactivateCoupon(${c.id})">Desativar</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum cupom.</p>';
+    $('admin-drivers').innerHTML = overview.drivers.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '✅ identidade' : '⚠️ identidade não verificada'} ${d.flagged ? '🚩 suspeito' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '🟢 online' : 'offline'} • Indicação: ${d.referralCode || '—'}<br>
+      ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
+      <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
+      <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('') || '<p class="mut">Nenhum motorista.</p>';
+    $('admin-passengers').innerHTML = overview.passengers.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'} ${p.flagged ? '🚩 suspeito' : ''}<br>${p.phone} • CPF ${p.cpf} • Indicação: ${p.referralCode || '—'}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button class="btn" onclick="flagPassenger(${p.id},${!p.flagged})">${p.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('') || '<p class="mut">Nenhum passageiro.</p>';
+    $('admin-complaints').innerHTML = (overview.complaints || []).map(c => `<div class="card">#${c.id} — corrida #${c.rideId} • ${c.reporterRole} • ${c.status}<br>${c.text}<br>${c.status === 'open' ? `<button class="btn green" onclick="resolveComplaint(${c.id})">Resolver</button>` : 'resolvida em ' + (c.resolvedAt || '')}</div>`).join('') || '<p class="mut">Nenhuma denúncia.</p>';
+    $('admin-rides').innerHTML = overview.rides.slice(0, 15).map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br>${r.fromLabel} → ${r.toLabel}<br>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? '↩️ estornada ' + BRL(r.refundCents) : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida.</p>';
+    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('admin-log').innerHTML = (overview.adminLog || []).map(l => `<div class="card">${l.action} — ${l.details}<br><span class="mut">${l.createdAt}</span></div>`).join('') || '<p class="mut">Sem ações registradas.</p>';
+    loadAdminReports(); loadAdminSupport();
     renderAdminMap();
   } catch (e) { toast(e.message); }
+}
+async function loadAdminReports() {
+  try {
+    const r = await api('/api/admin/reports');
+    $('admin-reports').innerHTML = `<div class="card">Por dia: ${r.byDay.map(d => `${d.d}: ${d.rides} corridas • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por pagamento: ${r.byPayment.map(d => `${d.payment}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por categoria: ${r.byCategory.map(d => `${d.category}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div>`;
+  } catch {}
+}
+async function loadAdminSupport() {
+  try {
+    const m = await api('/api/admin/support');
+    $('admin-support').innerHTML = m.slice(0, 20).map(x => `<div class="card"><b>${x.senderRole} #${x.senderId}</b> ${x.isAdminReply ? '(resposta do admin)' : ''}: ${x.text}<br><span class="mut">${x.createdAt}</span> ${!x.isAdminReply ? `<input id="reply-${x.id}" placeholder="Responder..."><button class="btn" onclick="replySupport(${x.id})">Responder</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma mensagem.</p>';
+  } catch {}
+}
+async function replySupport(id) { try { await api(`/api/admin/support/${id}/reply`, 'POST', { text: $('reply-' + id).value }); toast('Resposta enviada.'); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function verifyDriver(id, v) { try { await api(`/api/admin/drivers/${id}/verify`, 'POST', { verified: v }); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function flagDriver(id, v) { try { await api(`/api/admin/drivers/${id}/flag`, 'POST', { flagged: v }); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function flagPassenger(id, v) { try { await api(`/api/admin/passengers/${id}/flag`, 'POST', { flagged: v }); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function resolveComplaint(id) { try { await api(`/api/admin/complaints/${id}/resolve`, 'POST'); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function createCoupon() {
+  try { await api('/api/admin/coupons', 'POST', { code: $('coupon-code').value.trim(), kind: $('coupon-kind').value, value: +$('coupon-value').value }); toast('Cupom criado!'); refreshAdmin(); }
+  catch (e) { toast(e.message); }
+}
+async function deactivateCoupon(id) { try { await api(`/api/admin/coupons/${id}/deactivate`, 'POST'); refreshAdmin(); } catch (e) { toast(e.message); } }
+async function refundRide(id) {
+  if (!confirm('Estornar esta corrida? O valor volta para o crédito do motorista.')) return;
+  try { const r = await api(`/api/admin/rides/${id}/refund`, 'POST'); toast('Estornado: ' + BRL(r.refundedCents)); refreshAdmin(); }
+  catch (e) { toast(e.message); }
 }
 async function adminDriver(id, action) { try { await api(`/api/admin/drivers/${id}/${action}`, 'POST'); refreshAdmin(); } catch (e) { toast(e.message); } }
 async function adminBlock(id, blocked) { try { await api(`/api/admin/passengers/${id}/block`, 'POST', { blocked }); refreshAdmin(); } catch (e) { toast(e.message); } }
 async function saveSettings() {
-  try { await api('/api/admin/settings', 'POST', { baseCents: +$('set-base').value, perKmCents: +$('set-perkm').value }); toast('Tarifa salva!'); refreshAdmin(); }
+  try { await api('/api/admin/settings', 'POST', { baseCents: +$('set-base').value, perKmCents: +$('set-perkm').value, commissionPct: +$('set-commission').value }); toast('Tarifa e comissão salvas!'); refreshAdmin(); }
   catch (e) { toast(e.message); }
 }
 async function importCSV() {
@@ -320,7 +504,8 @@ async function poll() {
         rideId = active.id;
         $('drv-active').classList.remove('hidden');
         $('drv-ride-status').textContent = active.status;
-        $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${active.fromLabel} → ${active.toLabel}`;
+        $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${active.fromLabel} → ${active.toLabel}${active.thirdPartyName ? '<br>Passageiro real: ' + active.thirdPartyName + ' • ' + (active.thirdPartyPhone || '') : ''}`;
+        $('drv-nav').href = `https://www.google.com/maps/dir/?api=1&destination=${active.fromLat},${active.fromLng}`;
         $('drv-chat-wrap').classList.remove('hidden');
         const data = await api(`/api/rides/${active.id}`);
         renderChat(data.messages, $('chat-box-drv'), 'driver');
@@ -343,5 +528,6 @@ initMap();
 applyPassenger();
 applyDriver();
 refreshOverview().catch(() => {});
+api('/api/admin/status').then(s => { $('admin-lock-note').textContent = s.protected ? 'Painel admin protegido por senha do servidor (ADMIN_PASSWORD). Digite a senha acima.' : 'Painel admin aberto (nenhuma senha configurada no servidor). Para proteger, defina ADMIN_PASSWORD no Railway.'; }).catch(() => {});
 pollTimer = setInterval(poll, 4000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -59,14 +59,26 @@ Endereço: busca e reverso via Nominatim/OpenStreetMap (sem chave).
 vivo, ETA) → chegou → código de embarque → em andamento → concluída →
 valor abatido do crédito → avaliação mútua (estrelas)`
 
+## Lista completa (v2)
+
+- **Passageiro:** login e-mail/telefone + senha, recuperação por código de 6 dígitos (30 min, sem envio de e-mail — o código aparece no app), favoritos (Casa/Trabalho), motoristas próximos no mapa, compartilhar viagem por link, comprovante por corrida (imprimível), cupons, central de ajuda, denúncia por corrida, exclusão de conta (anonimiza, LGPD).
+- **Motorista:** ganhos do dia/semana/mês, navegação até o passageiro (link Google Maps), confirmar chegada/início (código de embarque)/fim, cancelar com motivo, histórico de pagamentos, avaliações recebidas, suporte e notificações.
+- **Corridas:** aceite atômico (2º aceite = 409), tempo de resposta registrado, re-despacho após 30 s, motivos de cancelamento, distância/duração no histórico.
+- **Financeiro:** comissão do app configurável (padrão 0%), relatórios por dia/pagamento/categoria, valores pendentes, estorno (devolve tarifa + comissão ao crédito).
+- **Admin:** totais (passageiros, motoristas online/offline, corridas em andamento/concluídas/canceladas, faturamento, comissão), denúncias, histórico de ações, cupons, configurações gerais. Senha do admin opcional via `ADMIN_PASSWORD` (sem ela, o painel fica aberto como antes).
+- **Categorias:** Econômico (1,0x), Conforto (1,5x), SUV (1,8x) e Moto (0,7x); Moto só despacha para motoristas de moto.
+- **Extras:** indicação (R$ 5 em cupom para quem indica e para quem usa), corridas agendadas, corridas para terceiros, suporte por mensagens, Política de Privacidade e Termos de Uso no app.
+- **Limites honestos:** sem notificações push de verdade (só som/vibração com o app aberto — push real precisa de um serviço de push), sem Pix/cartão automático (precisa de Mercado Pago), sem entregas/frete.
+
 ## Teste (dados falsos, já rodado)
 
 ```bash
 PORT=3101 node server.js   # em um terminal
 node test-flow.mjs http://localhost:3101   # em outro
+node test-v2.mjs http://localhost:3102     # lista completa (v2)
 ```
 
-Resultado da última rodada: **22 PASS, 0 FAIL**.
+Resultado da última rodada: **22 PASS, 0 FAIL** (test-flow) e **43 PASS, 0 FAIL** (test-v2).
 
 - Motorista cadastrado → aprovado pelo admin → recarga R$ 50 (crédito 5.000)
 - Senha errada = **401**; login por telefone OK
