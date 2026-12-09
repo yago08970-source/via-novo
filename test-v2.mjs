@@ -1,4 +1,4 @@
-// Testes v2 (lista completa) no Via (novo). Uso: node test-flahscar.mjs [baseUrl]
+// Testes v2 (lista completa) no Via (novo). Uso: node test-v2.mjs [baseUrl]
 const BASE = process.argv[2] || 'http://localhost:3102';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') { if (cond) { pass++; console.log('PASS', name, extra); } else { fail++; console.log('FAIL', name, extra); } }
