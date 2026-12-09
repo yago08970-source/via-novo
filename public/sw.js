@@ -1,5 +1,5 @@
-// Service worker v1 (Via novo) — rede primeiro, cache só se offline.
-const CACHE = 'via-v1';
+// Service worker v2 (Via novo) — rede primeiro, cache só se offline.
+const CACHE = 'via-v2';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));
 self.addEventListener('fetch', e => {
