@@ -154,6 +154,8 @@ function verifyPassword(pw, stored) {
   } catch { return false; }
 }
 function publicDriver(d) { if (!d) return d; const { passwordHash, ...r } = d; return r; }
+function publicPassenger(p) { if (!p) return p; const { passwordHash, resetToken, resetExpires, ...r } = p; return r; }
+function publicSettings(s) { if (!s) return s; const { adminPasswordHash, ...r } = s; return { ...r, adminPasswordSet: !!adminPasswordHash }; }
 
 function saveUpload(file) {
   if (!file || !file.dataBase64) return null;
@@ -273,10 +275,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/overview') {
       expireOldOffers();
       const drivers = db.prepare('SELECT * FROM drivers ORDER BY id').all().map(publicDriver);
-      const passengers = db.prepare('SELECT * FROM passengers ORDER BY id').all();
+      const passengers = db.prepare('SELECT * FROM passengers ORDER BY id').all().map(publicPassenger);
       const rides = db.prepare('SELECT * FROM rides ORDER BY id DESC LIMIT 50').all();
       const categories = db.prepare('SELECT * FROM categories ORDER BY id').all();
-      const settings = db.prepare('SELECT * FROM settings WHERE id=1').get();
+      const settings = publicSettings(db.prepare('SELECT * FROM settings WHERE id=1').get());
       const stats = {
         totalDrivers: drivers.length, driversOnline: drivers.filter(d => d.online).length,
         driversOffline: drivers.filter(d => !d.online).length,
@@ -363,14 +365,14 @@ const server = http.createServer(async (req, res) => {
         if (refD) db.prepare("INSERT INTO coupons (code, kind, value, ownerType, ownerId, createdAt) VALUES (?, 'fixed', 500, 'driver', ?, ?)").run('IND' + crypto.randomBytes(3).toString('hex').toUpperCase(), refD.id, now());
         else if (refP && refP.id !== np.id) db.prepare("INSERT INTO coupons (code, kind, value, ownerType, ownerId, createdAt) VALUES (?, 'fixed', 500, 'passenger', ?, ?)").run('IND' + crypto.randomBytes(3).toString('hex').toUpperCase(), refP.id, now());
       }
-      return sendJson(res, 201, { passenger: np });
+      return sendJson(res, 201, { passenger: publicPassenger(np) });
     }
     if (method === 'POST' && pathname === '/api/passengers/login') {
       const b = await readBody(req);
       const p = db.prepare('SELECT * FROM passengers WHERE (email=? OR phone=?) AND deleted=0').get(b.identifier, b.identifier);
       if (!p || !p.passwordHash || !verifyPassword(b.password || '', p.passwordHash)) return sendJson(res, 401, { error: 'E-mail/telefone ou senha incorretos.' });
       if (p.blocked) return sendJson(res, 403, { error: 'Sua conta está bloqueada. Fale com o admin.' });
-      return sendJson(res, 200, { passenger: p });
+      return sendJson(res, 200, { passenger: publicPassenger(p) });
     }
     // Recuperação de senha SEM e-mail: gera um código de 6 dígitos válido por 30 min.
     // O código é devolvido na resposta (o app mostra ao usuário) — sem envio de e-mail.
@@ -739,7 +741,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req); if (!requireAdmin(b)) return sendJson(res, 403, { error: 'Senha do admin incorreta.' });
       db.prepare('UPDATE settings SET baseCents=?, perKmCents=?, commissionPct=? WHERE id=1').run(toInt(b.baseCents, 500), toInt(b.perKmCents, 200), Math.max(0, Math.min(50, toInt(b.commissionPct, 0))));
       logAdmin('salvar-config', 'tarifa/comissão atualizadas');
-      return sendJson(res, 200, { settings: db.prepare('SELECT * FROM settings WHERE id=1').get() });
+      return sendJson(res, 200, { settings: publicSettings(db.prepare('SELECT * FROM settings WHERE id=1').get()) });
     }
     if (method === 'POST' && pathname === '/api/admin/categories') {
       const b = await readBody(req);
