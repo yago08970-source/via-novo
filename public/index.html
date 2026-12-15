@@ -4,28 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Via — Corridas em Boituva</title>
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" id="manifest-link" href="/manifest.webmanifest">
+<script>
+// Apps separados: /passageiro, /motorista, /admin — manifest, titulo e tema de cada um
+// (o backend tambem injeta; isto cobre servir o index direto).
+(function () {
+  var seg = location.pathname.split('/').filter(Boolean)[0];
+  var apps = {
+    passageiro: ['/manifest-passageiro.webmanifest', 'Via Passageiro — Corridas em Boituva', '#16a34a'],
+    motorista: ['/manifest-motorista.webmanifest', 'Via Motorista — Dirija em Boituva', '#0b1f14'],
+    admin: ['/manifest-admin.webmanifest', 'Via Admin — Painel', '#0b1f14']
+  };
+  var a = apps[seg];
+  if (a) {
+    document.getElementById('manifest-link').href = a[0];
+    document.title = a[1];
+    document.getElementById('theme-color-meta').content = a[2];
+  }
+})();
+</script>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0b1f14">
+<meta name="theme-color" id="theme-color-meta" content="#0b1f14">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=5">
+<link rel="stylesheet" href="/styles.css?v=6">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
-<body>
-<header class="top">
-  <div class="brand"><span class="logo">🚗</span><span><b>Via</b> <span class="mut">Corridas em Boituva/SP</span></span></div>
-  <nav class="roles" aria-label="Escolher o lado do app">
-    <button data-role="passenger" class="active">Passageiro</button>
-    <button data-role="driver">Motorista</button>
-    <button data-role="admin">Admin</button>
-  </nav>
+<body class="mode-entry">
+
+<!-- ============ TELA DE ENTRADA ============ -->
+<div id="entry-screen" role="dialog" aria-label="Escolher como usar o Via">
+  <div class="entry-inner">
+    <div class="entry-logo" aria-hidden="true">🚗</div>
+    <h1 class="entry-brand">Via</h1>
+    <p class="entry-city">Corridas em <b>Boituva</b> • SP</p>
+    <p class="entry-sub">Como você quer usar o Via hoje?</p>
+    <a class="entry-choice passenger" href="/passageiro">
+      <span class="entry-ico" aria-hidden="true">🧑</span>
+      <span class="entry-choice-text"><b>Via Passageiro</b><small>Pedir corrida, acompanhar ao vivo e pagar</small></span>
+      <span class="entry-last hidden" id="entry-last-passenger">último usado</span>
+      <span class="entry-arrow" aria-hidden="true">→</span>
+    </a>
+    <a class="entry-choice driver" href="/motorista">
+      <span class="entry-ico" aria-hidden="true">🧑‍✈️</span>
+      <span class="entry-choice-text"><b>Via Motorista</b><small>Ficar online, receber ofertas e ganhar</small></span>
+      <span class="entry-last hidden" id="entry-last-driver">último usado</span>
+      <span class="entry-arrow" aria-hidden="true">→</span>
+    </a>
+    <a class="entry-admin" href="/admin">Via Admin <span class="entry-last hidden" id="entry-last-admin">último usado</span></a>
+  </div>
+</div>
+
+<header class="top" id="app-topbar">
+  <div class="brand"><span class="logo">🚗</span><span><b id="brand-name">Via</b> <span class="mut" id="mode-label">Boituva/SP</span></span></div>
+  <button class="top-switch" onclick="showEntry()">⇄ Trocar modo</button>
 </header>
 
-<main>
-  <div class="map-wrap">
+<main id="app-main">
+  <div class="map-wrap" id="map-wrap">
     <div id="map"></div>
     <div class="map-controls">
       <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D">🗺️ 3D</button>
@@ -37,16 +75,34 @@
     <div class="map-badge"><span class="dot"></span> Boituva • SP — toque no mapa para marcar um ponto</div>
   </div>
 
-  <!-- ============ PASSAGEIRO ============ -->
-  <section id="panel-passenger" class="sheet">
-    <div class="subtabs" role="tablist" aria-label="Passageiro">
-      <button data-ptab="ride" class="active">🚗 Corrida</button>
-      <button data-ptab="history">🧾 Minhas corridas</button>
-      <button data-ptab="account">👤 Minha conta</button>
-      <button data-ptab="help">❓ Ajuda</button>
+  <!-- ============ AUTH PASSAGEIRO (tela separada, sem mapa) ============ -->
+  <section id="pax-auth-screen" class="auth-screen hidden" aria-label="Entrar como passageiro">
+    <button class="auth-back" onclick="showEntry()">← Trocar modo</button>
+    <div class="auth-card">
+      <div class="auth-logo" aria-hidden="true">🚗</div>
+      <h2>Bem-vindo ao Via</h2>
+      <p class="mut">Entre ou crie sua conta para pedir corridas em Boituva.</p>
+      <details id="pax-auth-box" open>
+        <summary><b>Minha conta</b> <span class="mut" id="pax-auth-who">— não logado</span></summary>
+        <div id="pax-auth">
+          <h3>Entrar / Cadastrar</h3>
+          <div class="row"><input id="pax-name" placeholder="Seu nome"><input id="pax-cpf" placeholder="CPF"></div>
+          <div class="row"><input id="pax-phone" placeholder="Telefone (WhatsApp)"><input id="pax-email" placeholder="E-mail"></div>
+          <div class="row"><input id="pax-pass" type="password" placeholder="Senha"><input id="pax-referral" placeholder="Código de indicação (opcional)"></div>
+          <div class="row"><button class="btn green" onclick="registerPassenger()">Cadastrar</button><button class="btn black" onclick="loginPassenger()">Entrar</button></div>
+          <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotPassenger(event)">Gerar código de recuperação</a></p>
+          <div class="row"><input id="pax-forgot-id" placeholder="E-mail ou telefone"><input id="pax-reset-code" placeholder="Código (6 dígitos)" maxlength="6"><input id="pax-reset-pass" type="password" placeholder="Nova senha"></div>
+          <div class="row"><button class="btn" onclick="resetPassenger()">Redefinir senha</button></div>
+          <p class="mut" id="pax-recovery-out"></p>
+        </div>
+      </details>
     </div>
+  </section>
 
-    <!-- Aba: pedir corrida -->
+  <!-- ============ PASSAGEIRO ============ -->
+  <section id="panel-passenger" class="sheet app-screen hidden">
+
+    <!-- Início -->
     <div class="subpane" data-ppane="ride">
       <h2>Para onde vamos?</h2>
       <div class="searchbar">
@@ -58,6 +114,7 @@
       </div>
       <div id="dest-suggest" class="suggest"></div>
 
+      <h3 class="mini-title">⭐ Favoritos</h3>
       <div class="row" id="fav-list" style="margin:4px 0 2px"></div>
       <details>
         <summary>⭐ Salvar endereço favorito</summary>
@@ -65,14 +122,19 @@
         <button class="btn" onclick="addFavorite()">＋ Salvar favorito</button>
       </details>
 
+      <h3 class="mini-title">🕘 Recentes</h3>
+      <div id="pax-recents"><p class="mut">Seus destinos recentes aparecem aqui.</p></div>
+
       <details>
         <summary>📍 Adicionar parada no caminho</summary>
         <div class="row"><input id="stop-input" placeholder="Endereço da parada em Boituva..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">＋ Parada</button></div>
         <div id="stop-suggest" class="suggest"></div>
         <div id="stop-list" class="row"></div>
       </details>
+
+      <h3 class="mini-title">💳 Pagamento</h3>
       <div class="row">
-        <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option></select>
+        <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option><option value="wallet">Saldo Via (carteira)</option></select>
         <input id="coupon-input" placeholder="Cupom de desconto (opcional)">
       </div>
       <div class="row">
@@ -93,12 +155,26 @@
       <div id="pax-live"></div>
       <div id="pax-status"></div>
       <div id="pax-code" class="code hidden">Código de embarque<br><b id="pax-code-num"></b><br><span class="mut">Passe este código ao motorista para a viagem começar.</span></div>
+
+      <h3 class="mini-title">🛡️ Segurança e compartilhar</h3>
       <div class="row">
         <button class="btn" onclick="shareRide()">🔗 Compartilhar viagem</button>
         <button class="btn green" onclick="shareRideWhatsApp()">💬 Enviar no WhatsApp</button>
         <button id="install-btn" class="btn hidden" onclick="installApp()">📲 Instalar o Via</button>
         <span class="mut" id="share-out"></span>
       </div>
+      <div class="row">
+        <a class="btn red" href="tel:190">🚨 190 Polícia</a>
+        <a class="btn red" href="tel:192">🚨 192 SAMU</a>
+        <button class="btn" onclick="showPaxTab('account')">👥 Contatos de confiança</button>
+      </div>
+
+      <details id="split-box">
+        <summary>➗ Dividir a tarifa</summary>
+        <p class="mut">Divida o valor da corrida atual com outra pessoa pelo telefone dela.</p>
+        <div class="row"><input id="split-phone" placeholder="Telefone de quem vai dividir"><button class="btn" onclick="splitRide()">Dividir</button></div>
+        <p class="mut" id="split-out"></p>
+      </details>
 
       <div id="pax-chat" class="hidden">
         <h3>Chat com o motorista <span class="mut">(sem mostrar telefone)</span></h3>
@@ -111,31 +187,79 @@
       <div id="nearby-drivers"><p class="mut">Use o GPS para ver motoristas próximos no mapa.</p></div>
     </div>
 
-    <!-- Aba: histórico / notificações -->
+    <!-- Atividade -->
     <div class="subpane hidden" data-ppane="history">
-      <h2>Minhas corridas e comprovantes</h2>
+      <h2>Atividade</h2>
+      <h3>🕒 Agendadas</h3>
+      <div id="pax-scheduled"><p class="mut">Nenhuma corrida agendada.</p></div>
+      <h3>🧾 Histórico e recibos</h3>
       <div id="pax-history"><p class="mut">Nenhuma corrida ainda.</p></div>
-      <h3>Notificações</h3>
+      <details>
+        <summary>🎒 Esqueci um item na corrida</summary>
+        <div class="row"><input id="lost-ride" type="number" placeholder="Nº da corrida"><input id="lost-text" placeholder="O que você esqueceu?"></div>
+        <button class="btn" onclick="reportLostItem()">Avisar item perdido</button>
+      </details>
+      <h3>🔔 Notificações</h3>
       <div id="pax-notif"><p class="mut">Nenhuma notificação.</p></div>
     </div>
 
-    <!-- Aba: conta -->
-    <div class="subpane hidden" data-ppane="account">
-      <details id="pax-auth-box" open>
-        <summary><b>Minha conta</b> <span class="mut" id="pax-who">— não logado</span></summary>
-        <div id="pax-auth">
-          <h3>Entrar / Cadastrar</h3>
-          <div class="row"><input id="pax-name" placeholder="Seu nome"><input id="pax-cpf" placeholder="CPF"></div>
-          <div class="row"><input id="pax-phone" placeholder="Telefone (WhatsApp)"><input id="pax-email" placeholder="E-mail"></div>
-          <div class="row"><input id="pax-pass" type="password" placeholder="Senha"><input id="pax-referral" placeholder="Código de indicação (opcional)"></div>
-          <div class="row"><button class="btn green" onclick="registerPassenger()">Cadastrar</button><button class="btn black" onclick="loginPassenger()">Entrar</button></div>
-          <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotPassenger(event)">Gerar código de recuperação</a></p>
-          <div class="row"><input id="pax-forgot-id" placeholder="E-mail ou telefone"><input id="pax-reset-code" placeholder="Código (6 dígitos)" maxlength="6"><input id="pax-reset-pass" type="password" placeholder="Nova senha"></div>
-          <div class="row"><button class="btn" onclick="resetPassenger()">Redefinir senha</button></div>
-          <p class="mut" id="pax-recovery-out"></p>
-          <p class="mut">Seu código de indicação: <b id="pax-refcode">—</b> (indique e ganhe R$ 5 em cupom, quem usa também ganha)</p>
+    <!-- Carteira -->
+    <div class="subpane hidden" data-ppane="wallet">
+      <h2>Carteira Via</h2>
+      <div class="wallet-card">
+        <div class="wallet-label">Saldo Via</div>
+        <div class="wallet-balance" id="wallet-balance">R$ 0,00</div>
+        <div class="row">
+          <input id="wallet-amount" type="number" min="1" step="1" placeholder="Recarregar R$ (ex.: 30)">
+          <button class="btn green" onclick="rechargePassengerWallet()">＋ Recarregar (Pix)</button>
         </div>
-      </details>
+        <p class="mut wallet-note">A recarga é registrada na sua carteira; pague o Pix do dono do Via e o saldo entra para as próximas corridas.</p>
+      </div>
+      <h3>Extrato</h3>
+      <div id="wallet-history"><p class="mut">Sem movimentações.</p></div>
+      <h3>🎟️ Cupons disponíveis</h3>
+      <div id="wallet-coupons"><p class="mut">Nenhum cupom no momento.</p></div>
+      <h3>💳 Pagamentos</h3>
+      <p class="mut">Você pode pagar por Pix, dinheiro, cartão ou saldo Via — escolha na tela Início antes de pedir. Recibos ficam em Atividade.</p>
+      <h3>🎁 Indique e ganhe</h3>
+      <div class="card">Seu código de indicação: <b id="wallet-refcode">—</b><br>
+      <span class="mut">Indique e ganhe R$ 5 em cupom; quem usa também ganha.</span><br>
+      <button class="btn" onclick="shareReferral()">Compartilhar código</button></div>
+    </div>
+
+    <!-- Conta -->
+    <div class="subpane hidden" data-ppane="account">
+      <h2>Conta</h2>
+      <div class="card profile-card">
+        <div class="avatar big-avatar" id="pax-avatar">?</div>
+        <div class="grow"><b id="pax-who">— não logado</b><br>
+        <span class="mut">Código de indicação: <b id="pax-refcode">—</b></span></div>
+      </div>
+
+      <h3>⭐ Favoritos</h3>
+      <div id="fav-list-account" class="row"><p class="mut">Nenhum favorito ainda.</p></div>
+      <button class="btn" onclick="showPaxTab('ride')">Gerenciar favoritos no Início</button>
+
+      <h3>👥 Contatos de confiança</h3>
+      <p class="mut">Quem deve saber das suas viagens. Compartilhe o link da corrida com eles na tela Início.</p>
+      <div id="trusted-list"><p class="mut">Nenhum contato de confiança.</p></div>
+      <div class="row"><input id="trusted-name" placeholder="Nome do contato"><input id="trusted-phone" placeholder="Telefone (WhatsApp)"></div>
+      <button class="btn" onclick="addTrustedContact()">＋ Adicionar contato</button>
+
+      <h3>🛡️ Segurança</h3>
+      <div class="row">
+        <button class="btn" onclick="shareRide()">🔗 Compartilhar viagem atual</button>
+        <button class="btn green" onclick="shareRideWhatsApp()">💬 WhatsApp</button>
+      </div>
+      <p class="mut">O código de embarque aparece na tela Início quando o motorista aceita — só passe o código ao entrar no carro.</p>
+      <div class="row"><a class="btn red" href="tel:190">🚨 190 Polícia</a><a class="btn red" href="tel:192">🚨 192 SAMU</a></div>
+
+      <h3>⚙️ Configurações</h3>
+      <div class="row">
+        <button class="btn" onclick="requestNotifications()">🔔 Ativar notificações</button>
+        <button class="btn" onclick="installApp()">📲 Instalar o Via</button>
+      </div>
+      <p class="mut" id="pax-notif-status"></p>
 
       <h3>Denunciar uma corrida</h3>
       <div class="row"><input id="complaint-ride" type="number" placeholder="Nº da corrida"><input id="complaint-text" placeholder="O que aconteceu?"></div>
@@ -145,62 +269,73 @@
       <div id="pax-support-box" class="chat"></div>
       <div class="row"><input id="pax-support-text" placeholder="Escreva sua mensagem..."><button class="btn" onclick="sendSupport('passenger')">Enviar</button></div>
 
+      <div class="row" style="margin-top:18px">
+        <button class="btn" onclick="showPaxTab('help')">❓ Ajuda, privacidade e termos</button>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="showEntry()">⇄ Trocar modo</button>
+        <button class="btn red" onclick="logoutPassenger()">Sair da conta</button>
+      </div>
       <p class="mut" style="margin-top:16px"><a href="#" onclick="deleteMyAccount(event)">Excluir minha conta</a> — apaga seus dados pessoais (LGPD).</p>
     </div>
 
-    <!-- Aba: ajuda -->
+    <!-- Ajuda -->
     <div class="subpane hidden" data-ppane="help">
+      <button class="auth-back" onclick="showPaxTab('account')">← Voltar para a Conta</button>
       <h2>Ajuda, Privacidade e Termos</h2>
       <h3>Central de ajuda</h3>
-      <p class="mut">Como pedir: escolha origem e destino, veja o preço, escolha a categoria e confirme. O motorista aceita ou faz contraproposta. Passe o código de embarque ao motorista para começar. Pagamento por Pix, dinheiro ou cartão. Problemas? Use o suporte ou denuncie a corrida.</p>
+      <p class="mut">Como pedir: escolha origem e destino, veja o preço detalhado, escolha a categoria e confirme. O motorista aceita ou faz contraproposta. Passe o código de embarque ao motorista para começar. Pagamento por Pix, dinheiro, cartão ou saldo Via. Esqueceu algo? Use "Esqueci um item" em Atividade. Problemas? Use o suporte ou denuncie a corrida.</p>
       <h3>Política de privacidade</h3>
       <p class="mut">O Via coleta nome, telefone, CPF, e-mail, foto e localização apenas para operar as corridas, aprovar motoristas e dar suporte. Não vendemos seus dados. Você pode pedir a exclusão da sua conta a qualquer momento em "Excluir minha conta". Localização é usada só durante a corrida.</p>
       <h3>Termos de uso</h3>
-      <p class="mut">O Via é uma plataforma de intermediação de transporte em Boituva/SP. O passageiro paga a corrida ao motorista (Pix, dinheiro ou cartão); o motorista mantém crédito pré-pago no app. Cancelamentos e denúncias são registrados. O admin pode bloquear contas suspeitas. Preços: base R$ 5,00 + R$ 2,00/km, com multiplicador por categoria.</p>
+      <p class="mut">O Via é uma plataforma de intermediação de transporte em Boituva/SP. O passageiro paga a corrida ao motorista (Pix, dinheiro, cartão ou saldo Via); o motorista mantém crédito pré-pago no app. Cancelamentos e denúncias são registrados. O admin pode bloquear contas suspeitas.</p>
     </div>
   </section>
 
   <!-- ============ MOTORISTA ============ -->
-  <section id="panel-driver" class="sheet hidden">
-    <div id="drv-auth">
-      <h2>Via Motorista</h2>
-      <p class="mut">Dirija em Boituva com o Via. Cadastre-se, seja aprovado pelo admin e fique online para receber corridas.</p>
-      <div id="drv-login">
-        <label>E-mail ou telefone</label>
-        <input id="drv-id" placeholder="E-mail ou telefone">
-        <label>Senha</label>
-        <input id="drv-pass" type="password" placeholder="Senha">
-        <button class="btn black big" onclick="loginDriver()">Entrar</button>
-        <p class="mut">Ainda não tem conta? <a href="#" onclick="toggleDriverRegister(event)">Cadastrar</a></p>
-        <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotDriver(event)">Gerar código de recuperação</a> <span id="drv-recovery-out"></span></p>
+  <section id="panel-driver" class="sheet app-screen hidden">
+    <div id="drv-auth" class="auth-screen-inner">
+      <button class="auth-back" onclick="showEntry()">← Trocar modo</button>
+      <div class="auth-card dark">
+        <div class="auth-logo" aria-hidden="true">🧑‍✈️</div>
+        <h2>Via Motorista</h2>
+        <p class="mut">Dirija em Boituva com o Via. Cadastre-se, seja aprovado pelo admin e fique online para receber corridas.</p>
+        <div id="drv-login">
+          <label>E-mail ou telefone</label>
+          <input id="drv-id" placeholder="E-mail ou telefone">
+          <label>Senha</label>
+          <input id="drv-pass" type="password" placeholder="Senha">
+          <button class="btn black big" onclick="loginDriver()">Entrar</button>
+          <p class="mut">Ainda não tem conta? <a href="#" onclick="toggleDriverRegister(event)">Cadastrar</a></p>
+          <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotDriver(event)">Gerar código de recuperação</a> <span id="drv-recovery-out"></span></p>
+        </div>
+        <div id="drv-register" class="hidden">
+          <div class="row"><input id="d-name" placeholder="Nome completo"><input id="d-phone" placeholder="Telefone"></div>
+          <div class="row"><input id="d-email" placeholder="E-mail"><input id="d-pass" type="password" placeholder="Senha"></div>
+          <div class="row"><input id="d-cpf" placeholder="CPF"><input id="d-cnh" placeholder="CNH"></div>
+          <div class="row"><input id="d-car" placeholder="Carro (ex.: HB20 branco)"><input id="d-plate" placeholder="Placa"></div>
+          <div class="row"><select id="d-vehicle"><option value="carro">Carro</option><option value="moto">Moto</option></select><input id="d-referral" placeholder="Código de indicação (opcional)"></div>
+          <p class="mut">Documentos (foto): CRLV e foto do carro — opcionais no cadastro rápido.</p>
+          <button class="btn green big" onclick="registerDriver()">Cadastrar como motorista</button>
+          <p class="mut"><a href="#" onclick="toggleDriverRegister(event)">Voltar ao login</a></p>
+        </div>
+        <p class="mut" id="drv-who"></p>
       </div>
-      <div id="drv-register" class="hidden">
-        <div class="row"><input id="d-name" placeholder="Nome completo"><input id="d-phone" placeholder="Telefone"></div>
-        <div class="row"><input id="d-email" placeholder="E-mail"><input id="d-pass" type="password" placeholder="Senha"></div>
-        <div class="row"><input id="d-cpf" placeholder="CPF"><input id="d-cnh" placeholder="CNH"></div>
-        <div class="row"><input id="d-car" placeholder="Carro (ex.: HB20 branco)"><input id="d-plate" placeholder="Placa"></div>
-        <div class="row"><select id="d-vehicle"><option value="carro">Carro</option><option value="moto">Moto</option></select><input id="d-referral" placeholder="Código de indicação (opcional)"></div>
-        <p class="mut">Documentos (foto): CRLV e foto do carro — opcionais no cadastro rápido.</p>
-        <button class="btn green big" onclick="registerDriver()">Cadastrar como motorista</button>
-        <p class="mut"><a href="#" onclick="toggleDriverRegister(event)">Voltar ao login</a></p>
-      </div>
-      <p class="mut" id="drv-who"></p>
     </div>
 
     <div id="drv-main" class="hidden">
-      <div class="subtabs" role="tablist" aria-label="Motorista">
-        <button data-dtab="offers" class="active">📣 Ofertas</button>
-        <button data-dtab="earnings">💰 Ganhos</button>
-        <button data-dtab="support">💬 Suporte</button>
-      </div>
-
+      <!-- Início -->
       <div class="subpane" data-dpane="offers">
         <div class="row between"><b id="drv-name"></b><span id="drv-credit" class="pill ok"></span></div>
         <div class="row">
-          <button id="online-btn" class="btn green big" onclick="toggleOnline()">Ficar online</button>
+          <button id="online-btn" class="btn green big online-big" onclick="toggleOnline()">Ficar online</button>
+        </div>
+        <div class="stat-grid drv-home-stats">
+          <div class="stat-card"><div class="stat-label">Demanda agora</div><div class="stat-value" id="drv-demand">—</div><div class="stat-sub">toque em 🔥 Demanda no mapa</div></div>
+          <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value" id="drv-goal-mini">—</div><div class="stat-sub" id="drv-goal-mini-sub">defina em Ganhos</div></div>
         </div>
         <button class="btn" onclick="recharge()">＋ Recarregar R$ 50 (Pix)</button>
-        <p class="mut">Online = você recebe ofertas. GPS atualiza a cada 4 s. Sem crédito suficiente você não consegue aceitar corrida.</p>
+        <p class="mut">Online = você recebe ofertas. GPS atualiza a cada ~2 s. Sem crédito suficiente você não consegue aceitar corrida.</p>
 
         <h3>Ofertas de corrida</h3>
         <div id="drv-offers"><p class="mut">Nenhuma oferta no momento.</p></div>
@@ -223,160 +358,287 @@
         </div>
       </div>
 
+      <!-- Ganhos -->
       <div class="subpane hidden" data-dpane="earnings">
         <h2>Meus ganhos</h2>
         <div id="drv-earnings" class="card">Carregando ganhos...</div>
+        <h3>📊 Ganhos por dia</h3>
+        <div id="drv-earnings-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+        <h3>🏆 Missão</h3>
+        <div id="drv-mission" class="card"><p class="mut">Nenhuma missão ativa.</p></div>
         <h3>Meta do dia</h3>
         <div class="row"><input id="drv-goal" type="number" placeholder="Meta em R$ (ex.: 200)"><button class="btn" onclick="setDriverGoal()">Salvar meta</button></div>
-        <h3>Histórico e pagamentos</h3>
+        <h3>Carteira e crédito</h3>
+        <div class="row">
+          <button class="btn green" onclick="recharge()">＋ Recarregar R$ 50 (Pix)</button>
+        </div>
+        <details>
+          <summary>💸 Sacar ganhos</summary>
+          <div class="row"><input id="withdraw-amount" type="number" min="1" placeholder="Valor do saque R$"><input id="withdraw-pix" placeholder="Sua chave Pix"></div>
+          <button class="btn green" onclick="withdrawEarnings()">Solicitar saque</button>
+          <div id="drv-withdrawals"><p class="mut">Nenhum saque ainda.</p></div>
+        </details>
+        <h3>Detalhe por corrida</h3>
+        <div id="drv-breakdown"><p class="mut">Sem corridas concluídas ainda.</p></div>
+        <h3>Histórico e pagamentos (extrato)</h3>
         <div id="drv-history"><p class="mut">Sem movimentações.</p></div>
       </div>
 
+      <!-- Caixa de entrada -->
       <div class="subpane hidden" data-dpane="support">
-        <h2>Suporte e notificações</h2>
-        <h3>Notificações</h3>
+        <h2>Caixa de entrada</h2>
+        <h3>🎁 Promoções e missões</h3>
+        <div id="drv-promos" class="card"><p class="mut">Nenhuma promoção no momento.</p></div>
+        <h3>🔔 Notificações</h3>
         <div id="drv-notif"><p class="mut">Nenhuma notificação.</p></div>
-        <h3>Suporte (falar com o admin)</h3>
+        <h3>💬 Suporte (falar com o admin)</h3>
         <div id="drv-support-box" class="chat"></div>
         <div class="row"><input id="drv-support-text" placeholder="Escreva sua mensagem..."><button class="btn" onclick="sendSupport('driver')">Enviar</button></div>
+      </div>
+
+      <!-- Conta -->
+      <div class="subpane hidden" data-dpane="account">
+        <h2>Conta do motorista</h2>
+        <div class="card profile-card">
+          <div class="avatar big-avatar" id="drv-avatar">?</div>
+          <div class="grow" id="drv-profile"><b>Motorista</b></div>
+        </div>
+
+        <h3>🚗 Veículo</h3>
+        <div class="card" id="drv-vehicle"><p class="mut">—</p></div>
+
+        <h3>🪪 Documentos</h3>
+        <div id="drv-docs-warning"></div>
+        <div class="row">
+          <label class="grow">Validade da CNH<input id="doc-cnh-exp" type="date"></label>
+          <label class="grow">Validade do CRLV<input id="doc-crlv-exp" type="date"></label>
+        </div>
+        <button class="btn" onclick="saveDriverDocs()">Salvar validades</button>
+
+        <h3>🎯 Modo destino</h3>
+        <p class="mut">Receba só corridas indo na direção do seu destino (ex.: voltando para casa).</p>
+        <div class="row"><input id="dest-mode-address" placeholder="Destino (ex.: Centro, Boituva)"></div>
+        <div class="row">
+          <button class="btn green" onclick="setDestinationMode(true)">Ativar modo destino</button>
+          <button class="btn" onclick="setDestinationMode(false)">Desativar</button>
+        </div>
+        <p class="mut" id="dest-mode-status"></p>
+
+        <h3>⚙️ Configurações</h3>
+        <label class="check"><input id="set-drv-sound" type="checkbox" checked> Som das ofertas</label>
+        <label class="check"><input id="set-drv-vibration" type="checkbox" checked> Vibração nas ofertas</label>
+        <p class="mut" style="margin-bottom:2px"><b>Categorias que aceito:</b></p>
+        <div class="row" id="set-drv-categories">
+          <label class="check"><input type="checkbox" value="Econômico" checked> Econômico</label>
+          <label class="check"><input type="checkbox" value="Conforto" checked> Conforto</label>
+          <label class="check"><input type="checkbox" value="SUV" checked> SUV</label>
+          <label class="check"><input type="checkbox" value="Moto"> Moto</label>
+        </div>
+        <label>App de navegação
+          <select id="set-drv-nav"><option value="google">Google Maps</option><option value="waze">Waze</option></select>
+        </label>
+        <button class="btn green" onclick="saveDriverSettings()">Salvar configurações</button>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" onclick="requestNotifications()">🔔 Ativar notificações</button>
+          <button class="btn" onclick="installApp()">📲 Instalar o Via</button>
+        </div>
+        <p class="mut" id="drv-notif-status"></p>
+
+        <div class="row" style="margin-top:18px">
+          <button class="btn" onclick="showEntry()">⇄ Trocar modo</button>
+          <button class="btn red" onclick="logoutDriver()">Sair da conta</button>
+        </div>
       </div>
     </div>
   </section>
 
   <!-- ============ ADMIN ============ -->
-  <section id="panel-admin" class="sheet hidden">
-    <h2>Admin — Via</h2>
-    <div class="subtabs" role="tablist" aria-label="Admin">
-      <button data-atab="overview" class="active">📊 Visão geral</button>
-      <button data-atab="drivers">🚗 Motoristas</button>
-      <button data-atab="passengers">👥 Passageiros</button>
-      <button data-atab="rides">🧾 Corridas</button>
-      <button data-atab="finance">💰 Financeiro</button>
-      <button data-atab="coupons">🎟️ Cupons</button>
-      <button data-atab="complaints">⚠️ Denúncias</button>
-      <button data-atab="settings">⚙️ Configurações</button>
-    </div>
+  <section id="panel-admin" class="admin-layout hidden">
+    <aside class="admin-sidebar">
+      <div class="admin-side-brand"><span class="logo">🚗</span><span><b>Via Admin</b><br><small>Boituva/SP</small></span></div>
+      <nav class="admin-nav" aria-label="Admin">
+        <button data-atab="overview" class="active">📊 Visão geral</button>
+        <button data-atab="rides">🧾 Corridas</button>
+        <button data-atab="drivers">🚗 Motoristas</button>
+        <button data-atab="passengers">👥 Passageiros</button>
+        <button data-atab="finance">💰 Financeiro</button>
+        <button data-atab="coupons">🎟️ Promoções</button>
+        <button data-atab="complaints">⚠️ Denúncias / Suporte</button>
+        <button data-atab="settings">⚙️ Configurações</button>
+      </nav>
+      <button class="admin-side-switch" onclick="showEntry()">⇄ Trocar modo</button>
+    </aside>
 
-    <div class="subpane" data-apane="overview">
-      <div id="admin-stats" class="card">Carregando estatísticas...</div>
-      <h3>Corridas por status</h3>
-      <div id="admin-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
-      <h3>Mapa ao vivo da frota + calor da demanda</h3>
-      <p class="mut">Pontos vermelhos = motoristas online. Círculos laranja = onde houve pedidos recentes (calor da demanda).</p>
-      <div id="admin-map" style="height:280px;border-radius:12px"></div>
-      <h3>Histórico de ações do admin</h3>
-      <div id="admin-log"><p class="mut">Sem ações registradas.</p></div>
-    </div>
+    <div class="admin-content">
+      <div class="subpane" data-apane="overview">
+        <h2>Visão geral</h2>
+        <div id="admin-kpis" class="stat-grid"></div>
+        <div id="admin-stats" class="card">Carregando estatísticas...</div>
+        <div class="admin-charts">
+          <div>
+            <h3>Receita por dia</h3>
+            <div id="admin-revenue-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+          </div>
+          <div>
+            <h3>Corridas por dia</h3>
+            <div id="admin-rides-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+          </div>
+          <div>
+            <h3>Corridas por status</h3>
+            <div id="admin-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+          </div>
+        </div>
+        <h3>Mapa ao vivo da frota + calor da demanda</h3>
+        <p class="mut">Carrinhos = motoristas online. Círculos laranja = onde houve pedidos recentes (calor da demanda).</p>
+        <div id="admin-map" style="height:320px;border-radius:12px"></div>
+        <h3>Histórico de ações do admin</h3>
+        <div id="admin-log"><p class="mut">Sem ações registradas.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="drivers">
-      <h3>Motoristas (aprovar com documentos)</h3>
-      <div id="admin-drivers"><p class="mut">Nenhum motorista.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="rides">
+        <h2>Corridas</h2>
+        <div class="row">
+          <input id="admin-rides-search" placeholder="Buscar por nº, endereço, pagamento..." oninput="renderAdminRides()">
+          <select id="admin-rides-status" onchange="renderAdminRides()" aria-label="Filtrar por status">
+            <option value="">Todos os status</option>
+            <option value="requesting">Procurando motorista</option>
+            <option value="searching">Buscando</option>
+            <option value="scheduled">Agendada</option>
+            <option value="accepted">Aceita</option>
+            <option value="arrived">Motorista chegou</option>
+            <option value="in_progress">Em viagem</option>
+            <option value="completed">Concluída</option>
+            <option value="cancelled">Cancelada</option>
+          </select>
+        </div>
+        <div id="admin-rides"><p class="mut">Nenhuma corrida.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="passengers">
-      <h3>Passageiros</h3>
-      <div id="admin-passengers"><p class="mut">Nenhum passageiro.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="drivers">
+        <h2>Motoristas</h2>
+        <input id="admin-drivers-search" placeholder="Buscar motorista por nome, placa, telefone..." oninput="renderAdminDrivers()">
+        <div id="admin-drivers"><p class="mut">Nenhum motorista.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="rides">
-      <h3>Corridas</h3>
-      <div id="admin-rides"><p class="mut">Nenhuma corrida.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="passengers">
+        <h2>Passageiros</h2>
+        <input id="admin-passengers-search" placeholder="Buscar passageiro por nome, telefone, CPF..." oninput="renderAdminPassengers()">
+        <div id="admin-passengers"><p class="mut">Nenhum passageiro.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="finance">
-      <h3>Relatórios financeiros</h3>
-      <div id="admin-reports"><p class="mut">Sem dados.</p></div>
-      <h3>Movimentações (carteira)</h3>
-      <div id="admin-transactions"><p class="mut">Sem movimentações.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="finance">
+        <h2>Financeiro</h2>
+        <div class="row">
+          <button class="btn" onclick="exportAdminCSV('rides')">⬇️ Exportar corridas (CSV)</button>
+          <button class="btn" onclick="exportAdminCSV('drivers')">⬇️ Exportar motoristas (CSV)</button>
+          <button class="btn" onclick="exportAdminCSV('finance')">⬇️ Exportar financeiro (CSV)</button>
+        </div>
+        <h3>Relatórios financeiros</h3>
+        <div id="admin-reports"><p class="mut">Sem dados.</p></div>
+        <h3>Movimentações (carteira)</h3>
+        <div id="admin-transactions"><p class="mut">Sem movimentações.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="coupons">
-      <h3>Cupons e promoções</h3>
-      <div class="row"><input id="coupon-code" placeholder="Código (ex.: BOITUVA10)"><select id="coupon-kind"><option value="percent">% de desconto</option><option value="fixed">Valor fixo (centavos)</option></select><input id="coupon-value" type="number" placeholder="Valor"></div>
-      <button class="btn" onclick="createCoupon()">Criar cupom</button>
-      <div id="admin-coupons"><p class="mut">Nenhum cupom.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="coupons">
+        <h2>Cupons e promoções</h2>
+        <div class="row"><input id="coupon-code" placeholder="Código (ex.: BOITUVA10)"><select id="coupon-kind"><option value="percent">% de desconto</option><option value="fixed">Valor fixo (centavos)</option></select><input id="coupon-value" type="number" placeholder="Valor"></div>
+        <button class="btn" onclick="createCoupon()">Criar cupom</button>
+        <div id="admin-coupons"><p class="mut">Nenhum cupom.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="complaints">
-      <h3>Denúncias e reclamações</h3>
-      <div id="admin-complaints"><p class="mut">Nenhuma denúncia.</p></div>
-      <h3>Suporte (mensagens de passageiros e motoristas)</h3>
-      <div id="admin-support"><p class="mut">Nenhuma mensagem.</p></div>
-    </div>
+      <div class="subpane hidden" data-apane="complaints">
+        <h2>Denúncias e suporte</h2>
+        <h3>📣 Avisar todo mundo (broadcast)</h3>
+        <div class="row">
+          <select id="broadcast-audience" aria-label="Audiência">
+            <option value="all">Todos</option>
+            <option value="passengers">Só passageiros</option>
+            <option value="drivers">Só motoristas</option>
+          </select>
+          <input id="broadcast-text" placeholder="Texto do aviso (ex.: promoção de fim de semana)">
+          <button class="btn green" onclick="sendBroadcast()">Enviar aviso</button>
+        </div>
+        <h3>Denúncias e reclamações</h3>
+        <div id="admin-complaints"><p class="mut">Nenhuma denúncia.</p></div>
+        <h3>Suporte (mensagens de passageiros e motoristas)</h3>
+        <div id="admin-support"><p class="mut">Nenhuma mensagem.</p></div>
+      </div>
 
-    <div class="subpane hidden" data-apane="settings">
-      <h3>Senha do admin</h3>
-      <div class="row"><input id="admin-pass" type="password" placeholder="Senha do admin (só se configurada no servidor)"><button class="btn" onclick="saveAdminPass()">Usar senha</button></div>
-      <p class="mut" id="admin-lock-note"></p>
-      <h3>Tarifas, comissão e categorias</h3>
-      <div class="row"><input id="set-base" type="number" placeholder="Base (centavos, ex. 500)"><input id="set-perkm" type="number" placeholder="Por km (centavos, ex. 200)"><input id="set-commission" type="number" placeholder="Comissão do app (%)"></div>
-      <h3>Preço dinâmico, cancelamento e espera</h3>
-      <div class="row"><label class="check"><input id="set-surge-on" type="checkbox"> Preço dinâmico ligado</label><input id="set-surge-max" type="number" placeholder="Máximo do dinâmico (% , ex. 200 = 2x)"></div>
-      <div class="row"><input id="set-cancel-fee" type="number" placeholder="Taxa de cancelamento (centavos)"><input id="set-cancel-free" type="number" placeholder="Cancelamento grátis (min)"></div>
-      <div class="row"><input id="set-wait-fee" type="number" placeholder="Espera por minuto (centavos)"><input id="set-wait-free" type="number" placeholder="Espera grátis (min)"></div>
-      <button class="btn" onclick="saveSettings()">Salvar tarifa e comissão</button>
-      <div id="admin-cats"></div>
-      <h3>Importar por CSV</h3>
-      <p class="mut">Motoristas: nome,telefone,cpf,cnh,carro,placa,email,senha (um por linha). Passageiros: nome,cpf,telefone.</p>
-      <div class="row"><select id="import-kind"><option value="drivers">Motoristas</option><option value="passengers">Passageiros</option></select><button class="btn" onclick="importCSV()">Importar</button></div>
-      <textarea id="import-csv" rows="4" placeholder="Cole o CSV aqui..."></textarea>
-      <p id="import-result" class="mut"></p>
+      <div class="subpane hidden" data-apane="settings">
+        <h2>Configurações</h2>
+        <h3>Senha do admin</h3>
+        <div class="row"><input id="admin-pass" type="password" placeholder="Senha do admin (só se configurada no servidor)"><button class="btn" onclick="saveAdminPass()">Usar senha</button></div>
+        <p class="mut" id="admin-lock-note"></p>
+
+        <h3>Tarifas e comissão</h3>
+        <div class="row">
+          <label class="grow">Tarifa base (centavos)<input id="set-base" type="number" placeholder="Ex.: 500 = R$ 5,00"></label>
+          <label class="grow">Por km (centavos)<input id="set-perkm" type="number" placeholder="Ex.: 200 = R$ 2,00/km"></label>
+          <label class="grow">Tarifa mínima (centavos)<input id="set-min-fare" type="number" placeholder="Ex.: 800 = R$ 8,00"></label>
+          <label class="grow">Comissão do app (%)<input id="set-commission" type="number" placeholder="Ex.: 10"></label>
+        </div>
+
+        <h3>Preço dinâmico, cancelamento e espera</h3>
+        <div class="row"><label class="check"><input id="set-surge-on" type="checkbox"> Preço dinâmico ligado</label>
+          <label class="grow">Máximo do dinâmico (% , 200 = 2x)<input id="set-surge-max" type="number" placeholder="Ex.: 200"></label></div>
+        <div class="row">
+          <label class="grow">Taxa de cancelamento (centavos)<input id="set-cancel-fee" type="number" placeholder="Ex.: 500"></label>
+          <label class="grow">Cancelamento grátis (min)<input id="set-cancel-free" type="number" placeholder="Ex.: 2"></label>
+        </div>
+        <div class="row">
+          <label class="grow">Espera por minuto (centavos)<input id="set-wait-fee" type="number" placeholder="Ex.: 50"></label>
+          <label class="grow">Espera grátis (min)<input id="set-wait-free" type="number" placeholder="Ex.: 2"></label>
+        </div>
+
+        <h3>Despacho e área de atendimento</h3>
+        <div class="row">
+          <label class="grow">Raio de despacho (km)<input id="set-dispatch-radius" type="number" step="0.5" placeholder="Ex.: 5"></label>
+          <label class="grow">Tempo da oferta (segundos)<input id="set-offer-timeout" type="number" placeholder="Ex.: 30"></label>
+        </div>
+        <div class="row">
+          <label class="grow">Cidade<input id="set-city" placeholder="Ex.: Boituva"></label>
+          <label class="grow">Área de atendimento<input id="set-service-area" placeholder="Ex.: Boituva/SP e região"></label>
+        </div>
+
+        <h3>Pix do dono e missão do motorista</h3>
+        <div class="row"><label class="grow">Chave Pix do dono (recargas)<input id="set-owner-pix" placeholder="E-mail, telefone, CPF ou chave aleatória"></label></div>
+        <div class="row"><label class="check"><input id="set-mission-on" type="checkbox"> Missão do motorista ligada</label>
+          <label class="grow">Corridas da missão<input id="set-mission-rides" type="number" placeholder="Ex.: 20"></label>
+          <label class="grow">Bônus da missão (centavos)<input id="set-mission-bonus" type="number" placeholder="Ex.: 3000 = R$ 30,00"></label></div>
+
+        <button class="btn green big" onclick="saveSettings()">Salvar todas as configurações</button>
+
+        <h3>Categorias (multiplicador e ativo)</h3>
+        <div id="admin-cats"></div>
+
+        <h3>Importar por CSV</h3>
+        <p class="mut">Motoristas: nome,telefone,cpf,cnh,carro,placa,email,senha (um por linha). Passageiros: nome,cpf,telefone.</p>
+        <div class="row"><select id="import-kind"><option value="drivers">Motoristas</option><option value="passengers">Passageiros</option></select><button class="btn" onclick="importCSV()">Importar</button></div>
+        <textarea id="import-csv" rows="4" placeholder="Cole o CSV aqui..."></textarea>
+        <p id="import-result" class="mut"></p>
+      </div>
     </div>
   </section>
 </main>
 
-<nav class="roles bottomnav" aria-label="Navegação principal">
-  <button data-role="passenger" class="active"><span class="ico">🚗</span>Passageiro</button>
-  <button data-role="driver"><span class="ico">🧑‍✈️</span>Motorista</button>
-  <button data-role="admin"><span class="ico">📊</span>Admin</button>
+<!-- Navegação inferior do passageiro -->
+<nav id="pax-bottomnav" class="bottomnav app-bottomnav hidden" aria-label="Passageiro">
+  <button data-ptab="ride" class="active"><span class="ico">🏠</span>Início</button>
+  <button data-ptab="history"><span class="ico">🧾</span>Atividade</button>
+  <button data-ptab="wallet"><span class="ico">👛</span>Carteira</button>
+  <button data-ptab="account"><span class="ico">👤</span>Conta</button>
+</nav>
+
+<!-- Navegação inferior do motorista (escura) -->
+<nav id="drv-bottomnav" class="bottomnav app-bottomnav dark hidden" aria-label="Motorista">
+  <button data-dtab="offers" class="active"><span class="ico">🏠</span>Início</button>
+  <button data-dtab="earnings"><span class="ico">💰</span>Ganhos</button>
+  <button data-dtab="support"><span class="ico">📥</span>Caixa de entrada</button>
+  <button data-dtab="account"><span class="ico">👤</span>Conta</button>
 </nav>
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=5"></script>
-<script>
-// Abas internas + tema escuro do motorista + gráfico do admin (só visual, não mexe na API).
-(function () {
-  function setup(btnAttr, paneAttr) {
-    document.querySelectorAll('[' + btnAttr + ']').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var key = b.getAttribute(btnAttr);
-        document.querySelectorAll('[' + btnAttr + ']').forEach(function (x) { x.classList.toggle('active', x === b); });
-        document.querySelectorAll('[' + paneAttr + ']').forEach(function (p) { p.classList.toggle('hidden', p.getAttribute(paneAttr) !== key); });
-      });
-    });
-  }
-  setup('data-ptab', 'data-ppane');
-  setup('data-dtab', 'data-dpane');
-  setup('data-atab', 'data-apane');
-  // Tema escuro quando o lado do motorista está ativo.
-  document.querySelectorAll('.roles button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      document.body.classList.toggle('driver-mode', b.dataset.role === 'driver');
-    });
-  });
-  // Gráfico de barras: corridas por status, a partir do overview global do app.js.
-  function renderChart() {
-    var box = document.getElementById('admin-chart');
-    if (!box) return;
-    try {
-      if (typeof overview === 'undefined' || !overview || !overview.stats) return;
-      var s = overview.stats;
-      var items = [
-        { label: 'Concluídas', v: s.completedRides || 0 },
-        { label: 'Em andamento', v: s.ridesInProgress || 0 },
-        { label: 'Canceladas', v: s.cancelledRides || 0 },
-        { label: 'Total', v: s.totalRides || 0 }
-      ];
-      var max = Math.max.apply(null, items.map(function (i) { return i.v; }).concat([1]));
-      box.innerHTML = '<div class="bar-chart">' + items.map(function (i) {
-        return '<div class="bar"><b>' + i.v + '</b><i style="height:' + Math.max(4, Math.round(i.v / max * 72)) + 'px"></i><span>' + i.label + '</span></div>';
-      }).join('') + '</div>';
-    } catch (e) {}
-  }
-  setInterval(renderChart, 5000);
-  renderChart();
-})();
-</script>
+<script src="/app.js?v=6"></script>
 </body>
 </html>

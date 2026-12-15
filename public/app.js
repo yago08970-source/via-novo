@@ -22,6 +22,13 @@ let carAnim = null; const adminCarAnims = new Map();
 let gpsWatchId = null, lastPosSentAt = 0, myPos = null, deferredInstall = null;
 function setRideId(id) { rideId = id; if (id) localStorage.setItem('via_novo_ride', String(id)); else localStorage.removeItem('via_novo_ride'); }
 let adminPassword = localStorage.getItem('via_novo_admin_pass') || '';
+// ---- v5: modo do app / abas / SSE / carteira / configurações do motorista ----
+let appMode = null; // 'passenger' | 'driver' | 'admin' | null (entry screen)
+let paxTab = 'ride', drvTab = 'offers', adminTab = 'overview';
+let sseSource = null, sseKey = '', ssePollTimer = null, sseAdminTimer = null;
+let lastEarnings = null, walletInfo = null, trustedContacts = [];
+let driverSettings = Object.assign({ sound: true, vibration: true, categories: ['Econômico', 'Conforto', 'SUV'], navigation: 'google' },
+  JSON.parse(localStorage.getItem('via_driver_settings') || '{}'));
 
 async function api(path, method = 'GET', body) {
   if (body && path.startsWith('/api/admin/') && adminPassword) body.adminPassword = adminPassword;
@@ -34,7 +41,9 @@ function saveAdminPass() { adminPassword = $('admin-pass').value.trim(); localSt
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
 // Som da oferta (WebAudio, sem arquivo) + vibração, estilo Uber/TruHail.
 function playOfferSound() {
+  if (driverSettings && driverSettings.sound === false && driverSettings.vibration === false) return;
   try {
+    if (driverSettings && driverSettings.sound === false) { if (navigator.vibrate) navigator.vibrate([300, 100, 300]); return; }
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     [0, 0.25, 0.5].forEach((d, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
@@ -42,7 +51,7 @@ function playOfferSound() {
       o.frequency.value = [880, 1100, 880][i]; g.gain.value = 0.15;
       o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.2);
     });
-    if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+    if (navigator.vibrate && (!driverSettings || driverSettings.vibration !== false)) navigator.vibrate([300, 100, 300]);
   } catch {}
 }
 
@@ -243,14 +252,7 @@ $('dest-input').addEventListener('input', () => {
   }, 400);
 });
 
-// ---- troca de papel ----
-document.querySelectorAll('.roles button').forEach(b => b.onclick = () => {
-  role = b.dataset.role;
-  document.querySelectorAll('.roles button').forEach(x => x.classList.toggle('active', x === b));
-  ['passenger', 'driver', 'admin'].forEach(r => $('panel-' + r).classList.toggle('hidden', r !== role));
-  setMapStyleForRole(role); // mapa escuro 3D no lado do motorista, claro nos demais.
-  if (role === 'admin') refreshAdmin();
-});
+// ---- troca de papel: v5 usa entry screen + setAppMode/showEntry (seção v5 no fim). ----
 
 // ---- passageiro ----
 async function registerPassenger() {
@@ -290,16 +292,28 @@ async function deleteMyAccount(e) {
   catch (e) { toast(e.message); }
 }
 function applyPassenger() {
-  if (!passenger) { $('pax-who').textContent = '— não logado'; return; }
-  $('pax-who').textContent = 'Logado como ' + passenger.name + ' • ' + passenger.phone;
+  if (!passenger) {
+    if ($('pax-who')) $('pax-who').textContent = '— não logado';
+    if ($('pax-auth-who')) $('pax-auth-who').textContent = '— não logado';
+    if (appMode === 'passenger') syncAppShell();
+    return;
+  }
+  $('pax-who').textContent = passenger.name + ' • ' + passenger.phone;
+  if ($('pax-auth-who')) $('pax-auth-who').textContent = 'Logado como ' + passenger.name;
   $('pax-refcode').textContent = passenger.referralCode || '—';
-  loadFavorites(); loadPaxHistory(); loadPaxNotif(); loadPaxSupport();
+  if ($('wallet-refcode')) $('wallet-refcode').textContent = passenger.referralCode || '—';
+  if ($('pax-avatar')) $('pax-avatar').textContent = (passenger.name || '?').slice(0, 1).toUpperCase();
+  if (Array.isArray(passenger.trustedContacts)) { trustedContacts = passenger.trustedContacts; renderTrustedContacts(); }
+  loadFavorites(); loadPaxHistory(); loadPaxNotif(); loadPaxSupport(); loadWallet(); loadRecents();
+  if (appMode === 'passenger') syncAppShell();
 }
 async function loadFavorites() {
   if (!passenger) return;
   try {
     const favs = await api(`/api/passengers/${passenger.id}/favorites`);
-    $('fav-list').innerHTML = favs.map(f => `<span class="pill" style="cursor:pointer" onclick="useFavorite(${f.lat},${f.lng},'${f.address.replace(/'/g, '')}')">${f.label}: ${f.address}</span>`).join(' ') || '<p class="mut">Nenhum favorito ainda.</p>';
+    const favHtml = favs.map(f => `<span class="pill" style="cursor:pointer" onclick="useFavorite(${f.lat},${f.lng},'${f.address.replace(/'/g, '')}')">${f.label}: ${f.address}</span>`).join(' ') || '<p class="mut">Nenhum favorito ainda.</p>';
+    $('fav-list').innerHTML = favHtml;
+    if ($('fav-list-account')) $('fav-list-account').innerHTML = favHtml;
   } catch {}
 }
 function useFavorite(lat, lng, address) { setTo(lat, lng, address); $('dest-input').value = address; toast('Destino: ' + address); }
@@ -318,7 +332,9 @@ async function loadPaxHistory() {
   if (!passenger) return;
   try {
     const rides = await api(`/api/passengers/${passenger.id}/rides`);
-    $('pax-history').innerHTML = rides.map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Comprovante</button></div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
+    const scheduled = rides.filter(r => r.status === 'scheduled' || (r.scheduledFor && ['requesting', 'searching'].includes(r.status)));
+    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">🕒 #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${r.fromLabel} → ${r.toLabel}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
+    $('pax-history').innerHTML = rides.map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">🎒 Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
   } catch {}
 }
 async function showReceipt(id) {
@@ -425,14 +441,34 @@ async function showCategories() {
   const surgeNote = q.surge && q.surge.active
     ? `<div class="card surge-note">⚡ <b>Preço dinâmico ${(q.surge.multiplier / 100).toFixed(2).replace('.', ',')}x</b> — muita gente pedindo e poucos motoristas agora (${q.surge.demand} pedidos / ${q.surge.supply} online). O preço já inclui o dinâmico.</div>` : '';
   const cats = q.categories || overview.categories.filter(c => c.active).map(c => ({ ...c, fareCents: Math.round((overview.settings.baseCents + overview.settings.perKmCents * km) * c.multiplier / 100) }));
+  const st = (overview && overview.settings) || {};
+  const baseCents = st.baseCents ?? 500, perKmCents = st.perKmCents ?? 200, minFareCents = st.minFareCents || 0;
+  const couponCode = ($('coupon-input') ? $('coupon-input').value.trim().toUpperCase() : '');
+  const coupon = couponCode && overview && overview.coupons ? overview.coupons.find(x => x.active && x.code.toUpperCase() === couponCode) : null;
   $('category-list').innerHTML = surgeNote + cats.map(c => {
     const ico = c.name === 'Moto' ? '🏍️' : c.name === 'SUV' ? '🚙' : c.name === 'Conforto' ? '✨🚗' : '🚗';
-    return `<div class="card"><div class="cat-ico">${ico}</div><b>${c.name}</b> — ${c.description}<br><span class="cat-price">${BRL(c.fareCents)}</span> • ${km.toFixed(1)} km • ~${q.durationMin} min${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}<br>
+    const mult = (c.multiplier || 100) / 100;
+    const basePart = Math.round(baseCents * mult);
+    const kmPart = Math.round(perKmCents * km * mult);
+    const surgePart = Math.max(0, c.fareCents - basePart - kmPart);
+    const minAdj = minFareCents && c.fareCents === minFareCents && basePart + kmPart + surgePart < minFareCents
+      ? minFareCents - (basePart + kmPart + surgePart) : 0;
+    const discount = coupon ? (coupon.kind === 'percent' ? Math.round(c.fareCents * coupon.value / 100) : Math.min(coupon.value, c.fareCents)) : 0;
+    const total = Math.max(0, c.fareCents - discount);
+    const breakdown = `<div class="price-breakdown">
+      <div class="pb-row"><span>Tarifa base${mult !== 1 ? ' (' + c.name + ' ' + mult.toFixed(2).replace('.', ',') + 'x)' : ''}</span><span>${BRL(basePart)}</span></div>
+      <div class="pb-row"><span>Distância ${km.toFixed(1).replace('.', ',')} km</span><span>${BRL(kmPart)}</span></div>
+      ${surgePart ? `<div class="pb-row"><span>⚡ Preço dinâmico</span><span>+${BRL(surgePart)}</span></div>` : ''}
+      ${minAdj ? `<div class="pb-row"><span>Tarifa mínima</span><span>+${BRL(minAdj)}</span></div>` : ''}
+      ${couponCode ? `<div class="pb-row"><span>Cupom ${couponCode}${coupon ? '' : ' (confere ao pedir)'}</span><span>${discount ? '−' + BRL(discount) : '—'}</span></div>` : ''}
+      <div class="pb-row total"><span>Total</span><span>${BRL(total)}</span></div></div>`;
+    return `<div class="card"><div class="cat-ico">${ico}</div><b>${c.name}</b> — ${c.description}<br><span class="cat-price">${BRL(total)}</span> • ${km.toFixed(1)} km • ~${q.durationMin} min${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}${breakdown}
       <button class="btn black" onclick="requestRide(${c.id})">Escolher ${c.name}</button></div>`;
   }).join('');
   $('category-picker').classList.remove('hidden');
 }
 async function requestRide(categoryId) {
+  if (!passenger) return toast('Entre na sua conta para pedir a corrida.');
   try {
     const { ride, dispatched, discountCents } = await api('/api/rides/request', 'POST', {
       passengerId: passenger.id, categoryId, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng,
@@ -473,14 +509,19 @@ function renderPassengerRide(data) {
     renderChat(messages, $('chat-box'), 'passenger');
   }
   if (ride.status === 'completed') {
-    html += `<div class="card">✅ Viagem concluída! Avalie o motorista:<br>${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s}★</button>`).join('')}</div>`;
+    html += `<div class="card">✅ Viagem concluída! Avalie o motorista:<br>
+      <div class="rate-tags">${['Pontual', 'Educado', 'Carro limpo', 'Direção segura', 'Ar-condicionado'].map(t => `<label><input type="checkbox" class="rate-tag" value="${t}"> ${t}</label>`).join('')}</div>
+      <input id="rate-comment" placeholder="Comentário (opcional)">
+      <div class="row">${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s}★</button>`).join('')}</div></div>`;
     $('pax-chat').classList.add('hidden'); $('pax-live').innerHTML = ''; hideCarMarker();
   }
   if (ride.status === 'cancelled') html += '<p class="mut">Corrida cancelada.</p>';
   box.innerHTML = html;
 }
 async function rateRide(id, r, stars) {
-  try { await api(`/api/rides/${id}/rate`, 'POST', { role: r, stars }); toast('Obrigado pela avaliação!'); } catch (e) { toast(e.message); }
+  const tags = [...document.querySelectorAll('.rate-tag:checked')].map(x => x.value);
+  const comment = $('rate-comment') ? $('rate-comment').value.trim() : '';
+  try { await api(`/api/rides/${id}/rate`, 'POST', { role: r, stars, tags, comment }); toast('Obrigado pela avaliação!'); } catch (e) { toast(e.message); }
 }
 
 // ---- motorista ----
@@ -516,19 +557,30 @@ async function setDriverGoal() {
   catch (e) { toast(e.message); }
 }
 function applyDriver() {
-  if (!driver) return;
+  if (!driver) {
+    $('drv-auth').classList.remove('hidden'); $('drv-main').classList.add('hidden');
+    if (appMode === 'driver') syncAppShell();
+    return;
+  }
   $('drv-auth').classList.add('hidden'); $('drv-main').classList.remove('hidden');
   $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status + (driver.identityVerified ? ' • ✅ identidade verificada' : '');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
   $('online-btn').textContent = driver.online ? 'Você está online — ficar offline' : 'Ficar online';
+  if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
+  if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${driver.status}${driver.identityVerified ? ' • ✅ identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
+  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${driver.vehicleType || 'carro'}`;
+  fillDriverSettingsUI(); renderDriverDocs();
   loadEarnings(); loadDrvNotif(); loadDrvSupport();
   if (driver.online) startGpsWatch();
+  if (appMode === 'driver') syncAppShell();
 }
 async function loadEarnings() {
   if (!driver) return;
   try {
     const e = await api(`/api/drivers/${driver.id}/earnings`);
-    $('drv-earnings').innerHTML = `Hoje: <b>${BRL(e.day)}</b> • Semana: <b>${BRL(e.week)}</b> • Mês: <b>${BRL(e.month)}</b><br>Avaliação: <b>${e.avgRating}★</b> (${e.ratingsCount}) • Aceitação: <b>${e.acceptanceRate ?? 100}%</b> • Online hoje: <b>${e.onlineSecondsToday >= 3600 ? e.onlineHoursToday + 'h' : Math.round((e.onlineSecondsToday || 0) / 60) + ' min'}</b><br>Meta do dia: <b>${BRL(e.goalCents || 20000)}</b> — ${e.goalProgressPct || 0}%<div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
+    lastEarnings = e;
+    $('drv-earnings').innerHTML = `Hoje: <b>${BRL(e.day)}</b> • Semana: <b>${BRL(e.week)}</b> • Mês: <b>${BRL(e.month)}</b><br>Avaliação: <b>${e.avgRating}★</b> (${e.ratingsCount}) • Aceitação: <b>${e.acceptanceRate ?? 100}%</b>${e.cancellationRate != null ? ` • Cancelamento: <b>${e.cancellationRate}%</b>` : ''} • Online hoje: <b>${e.onlineSecondsToday >= 3600 ? e.onlineHoursToday + 'h' : Math.round((e.onlineSecondsToday || 0) / 60) + ' min'}</b><br>Meta do dia: <b>${BRL(e.goalCents || 20000)}</b> — ${e.goalProgressPct || 0}%<div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
+    renderDriverEarningsExtra(e);
     if ($('drv-goal') && e.goalCents) $('drv-goal').value = Math.round(e.goalCents / 100);
     $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
   } catch {}
@@ -622,17 +674,18 @@ async function refreshAdmin() {
     await refreshOverview();
     const s = overview.stats;
     $('admin-stats').innerHTML = `Passageiros: <b>${s.totalPassengers}</b> • Motoristas: <b>${s.totalDrivers}</b> (online <b>${s.driversOnline}</b> / offline <b>${s.driversOffline || 0}</b>, aguardando <b>${s.driversPending}</b>)<br>Corridas: <b>${s.totalRides}</b> (${s.completedRides} concluídas, ${s.cancelledRides || 0} canceladas, ${s.ridesInProgress || 0} em andamento)<br>Faturamento total: <b>${BRL(s.totalRevenueCents || s.totalFaresCents)}</b> • Comissão do app: <b>${BRL(s.commissionTotalCents || 0)}</b> • Valores pendentes: <b>${BRL(s.pendingCents || 0)}</b> • Recargas: <b>${BRL(s.totalRechargedCents)}</b> • Abatido: <b>${BRL(s.totalDebitedCents)}</b> • Estornos: <b>${BRL(s.totalRefundedCents || 0)}</b>`;
-    $('set-base').value = overview.settings.baseCents; $('set-perkm').value = overview.settings.perKmCents; $('set-commission').value = overview.settings.commissionPct || 0;
-    if ($('set-surge-on')) { $('set-surge-on').checked = overview.settings.surgeEnabled !== 0; $('set-surge-max').value = overview.settings.surgeMaxMultiplier || 200; $('set-cancel-fee').value = overview.settings.cancelFeeCents ?? 500; $('set-cancel-free').value = overview.settings.cancelFreeMin ?? 2; $('set-wait-fee').value = overview.settings.waitingCentsPerMin ?? 50; $('set-wait-free').value = overview.settings.waitingFreeMin ?? 2; }
-    $('admin-cats').innerHTML = overview.categories.map(c => `<div class="card"><b>${c.name}</b> — multiplicador ${c.multiplier}% • ${c.active ? 'ativa' : 'inativa'}</div>`).join('');
+    const editingSettings = adminTab === 'settings' && document.activeElement &&
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) &&
+      $('panel-admin').contains(document.activeElement);
+    if (!editingSettings) {
+      $('set-base').value = overview.settings.baseCents; $('set-perkm').value = overview.settings.perKmCents; $('set-commission').value = overview.settings.commissionPct || 0;
+      if ($('set-surge-on')) { $('set-surge-on').checked = overview.settings.surgeEnabled !== 0; $('set-surge-max').value = overview.settings.surgeMaxMultiplier || 200; $('set-cancel-fee').value = overview.settings.cancelFeeCents ?? 500; $('set-cancel-free').value = overview.settings.cancelFreeMin ?? 2; $('set-wait-fee').value = overview.settings.waitingCentsPerMin ?? 50; $('set-wait-free').value = overview.settings.waitingFreeMin ?? 2; }
+      fillAdminSettings(overview.settings);
+    }
+    renderAdminKpis(s);
+    if (!editingSettings) $('admin-cats').innerHTML = overview.categories.map(c => `<div class="card"><b>${c.name}</b> — ${c.description || ''}<div class="row"><label class="grow">Multiplicador (%)<input id="cat-mult-${c.id}" type="number" value="${c.multiplier}"></label><label class="check"><input id="cat-active-${c.id}" type="checkbox" ${c.active ? 'checked' : ''}> Ativa</label><button class="btn green" onclick="saveCategory(${c.id})">Salvar</button></div></div>`).join('');
     $('admin-coupons').innerHTML = (overview.coupons || []).map(c => `<div class="card"><b>${c.code}</b> — ${c.kind === 'percent' ? c.value + '%' : BRL(c.value)} • ${c.active ? 'ativo' : 'inativo'} • usado ${c.used}x ${c.active ? `<button class="btn red" onclick="deactivateCoupon(${c.id})">Desativar</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum cupom.</p>';
-    $('admin-drivers').innerHTML = overview.drivers.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '✅ identidade' : '⚠️ identidade não verificada'} ${d.flagged ? '🚩 suspeito' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '🟢 online' : 'offline'} • Indicação: ${d.referralCode || '—'}<br>
-      ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
-      <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
-      <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('') || '<p class="mut">Nenhum motorista.</p>';
-    $('admin-passengers').innerHTML = overview.passengers.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'} ${p.flagged ? '🚩 suspeito' : ''}<br>${p.phone} • CPF ${p.cpf} • Indicação: ${p.referralCode || '—'}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button class="btn" onclick="flagPassenger(${p.id},${!p.flagged})">${p.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('') || '<p class="mut">Nenhum passageiro.</p>';
-    $('admin-complaints').innerHTML = (overview.complaints || []).map(c => `<div class="card">#${c.id} — corrida #${c.rideId} • ${c.reporterRole} • ${c.status}<br>${c.text}<br>${c.status === 'open' ? `<button class="btn green" onclick="resolveComplaint(${c.id})">Resolver</button>` : 'resolvida em ' + (c.resolvedAt || '')}</div>`).join('') || '<p class="mut">Nenhuma denúncia.</p>';
-    $('admin-rides').innerHTML = overview.rides.slice(0, 15).map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br>${r.fromLabel} → ${r.toLabel}<br>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? '↩️ estornada ' + BRL(r.refundCents) : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida.</p>';
+    renderAdminDrivers(); renderAdminPassengers(); renderAdminRides();
     $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
     $('admin-log').innerHTML = (overview.adminLog || []).map(l => `<div class="card">${l.action} — ${l.details}<br><span class="mut">${l.createdAt}</span></div>`).join('') || '<p class="mut">Sem ações registradas.</p>';
     loadAdminReports(); loadAdminSupport();
@@ -643,6 +696,8 @@ async function loadAdminReports() {
   try {
     const r = await api('/api/admin/reports');
     $('admin-reports').innerHTML = `<div class="card">Por dia: ${r.byDay.map(d => `${d.d}: ${d.rides} corridas • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por pagamento: ${r.byPayment.map(d => `${d.payment}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por categoria: ${r.byCategory.map(d => `${d.category}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div>`;
+    renderAdminDayCharts(r.byDay || []);
+    renderAdminStatusChart();
   } catch {}
 }
 async function loadAdminSupport() {
@@ -669,8 +724,21 @@ async function refundRide(id) {
 async function adminDriver(id, action) { try { await api(`/api/admin/drivers/${id}/${action}`, 'POST'); refreshAdmin(); } catch (e) { toast(e.message); } }
 async function adminBlock(id, blocked) { try { await api(`/api/admin/passengers/${id}/block`, 'POST', { blocked }); refreshAdmin(); } catch (e) { toast(e.message); } }
 async function saveSettings() {
-  try { await api('/api/admin/settings', 'POST', { baseCents: +$('set-base').value, perKmCents: +$('set-perkm').value, commissionPct: +$('set-commission').value, surgeEnabled: $('set-surge-on').checked, surgeMaxMultiplier: +$('set-surge-max').value, cancelFeeCents: +$('set-cancel-fee').value, cancelFreeMin: +$('set-cancel-free').value, waitingCentsPerMin: +$('set-wait-fee').value, waitingFreeMin: +$('set-wait-free').value }); toast('Tarifas, dinâmico, cancelamento e espera salvos!'); refreshAdmin(); }
-  catch (e) { toast(e.message); }
+  try {
+    await api('/api/admin/settings', 'POST', {
+      baseCents: +$('set-base').value, perKmCents: +$('set-perkm').value, commissionPct: +$('set-commission').value,
+      minFareCents: +$('set-min-fare').value,
+      surgeEnabled: $('set-surge-on').checked, surgeMaxMultiplier: +$('set-surge-max').value,
+      cancelFeeCents: +$('set-cancel-fee').value, cancelFreeMin: +$('set-cancel-free').value,
+      waitingCentsPerMin: +$('set-wait-fee').value, waitingFreeMin: +$('set-wait-free').value,
+      dispatchRadiusKm: +$('set-dispatch-radius').value, offerTimeoutSec: +$('set-offer-timeout').value,
+      cityName: $('set-city').value.trim(), serviceArea: $('set-service-area').value.trim(),
+      ownerPixKey: $('set-owner-pix').value.trim(),
+      missionEnabled: $('set-mission-on').checked, missionRides: +$('set-mission-rides').value,
+      missionBonusCents: +$('set-mission-bonus').value
+    });
+    toast('Todas as configurações salvas!'); refreshAdmin();
+  } catch (e) { toast(e.message); }
 }
 async function importCSV() {
   try {
@@ -735,14 +803,16 @@ async function poll() {
       lastOfferIds = ids;
       renderDriverOffers(offers);
       // Corrida ativa do motorista: a última aceita/em andamento dele.
-      await refreshOverview();
+      await refreshOverview(); updateDriverDemand();
       const active = overview.rides.find(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status));
       if (active) {
         setRideId(active.id);
         $('drv-active').classList.remove('hidden');
         $('drv-ride-status').textContent = active.status;
         $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${active.fromLabel} → ${active.toLabel}${active.thirdPartyName ? '<br>Passageiro real: ' + active.thirdPartyName + ' • ' + (active.thirdPartyPhone || '') : ''}`;
-        $('drv-nav').href = `https://www.google.com/maps/dir/?api=1&destination=${active.fromLat},${active.fromLng}`;
+        $('drv-nav').href = driverSettings.navigation === 'waze'
+          ? `https://waze.com/ul?ll=${active.fromLat},${active.fromLng}&navigate=yes`
+          : `https://www.google.com/maps/dir/?api=1&destination=${active.fromLat},${active.fromLng}`;
         $('drv-chat-wrap').classList.remove('hidden');
         const data = await api(`/api/rides/${active.id}`);
         renderChat(data.messages, $('chat-box-drv'), 'driver');
@@ -876,7 +946,7 @@ async function pollLive() {
   if (!rideId) return;
   try { const live = await api(`/api/rides/${rideId}/live`); renderLive(live); } catch {}
 }
-// GPS do motorista ao vivo: watchPosition, envia a cada ~2,5s.
+// GPS do motorista ao vivo: watchPosition, envia a cada ~2s.
 function startGpsWatch() {
   if (gpsWatchId != null || !navigator.geolocation || !driver) return;
   gpsWatchId = navigator.geolocation.watchPosition(pos => {
@@ -891,7 +961,7 @@ function startGpsWatch() {
       if (rideId) followCamera(lat, lng, heading);
     }
     const nowMs = Date.now();
-    if (nowMs - lastPosSentAt < 2500) return;
+    if (nowMs - lastPosSentAt < 2000) return;
     lastPosSentAt = nowMs;
     api(`/api/drivers/${driver.id}/position`, 'POST', { lat, lng, heading: heading || null, speedKmh }).catch(() => {});
   }, () => {}, { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 });
@@ -933,11 +1003,605 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-initMap();
-updateFollowBtn(); updateOnlineBanner();
-applyPassenger();
-applyDriver();
-refreshOverview().catch(() => {});
-api('/api/admin/status').then(s => { $('admin-lock-note').textContent = s.protected ? 'Painel admin protegido por senha do servidor (ADMIN_PASSWORD). Digite a senha acima.' : 'Painel admin aberto (nenhuma senha configurada no servidor). Para proteger, defina ADMIN_PASSWORD no Railway.'; }).catch(() => {});
-pollTimer = setInterval(poll, 2500); poll();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Inicialização fica no fim do arquivo, depois da seção v5 (entry screen / SSE).
+
+// ============================================================
+// Via v5 — cara de app: entry screen, auth separada, bottom nav
+// por papel, carteira, ganhos completos, admin com sidebar e
+// tempo real por SSE (com polling de reserva).
+// ============================================================
+
+// ---------- shell: entry / modo / auth ----------
+function showEntry() {
+  // Dentro de um app separado (/passageiro etc.), trocar de modo volta para a raiz /.
+  if (location.pathname !== '/') { location.href = '/'; return; }
+  appMode = null;
+  document.body.className = 'mode-entry';
+  $('entry-screen').classList.remove('hidden');
+  $('pax-bottomnav').classList.add('hidden');
+  $('drv-bottomnav').classList.add('hidden');
+  disconnectSSE();
+  window.scrollTo(0, 0);
+}
+function setAppMode(mode) {
+  appMode = mode;
+  role = mode;
+  localStorage.setItem('via_app_mode', mode);
+  $('entry-screen').classList.add('hidden');
+  syncAppShell();
+  if (mode === 'admin') refreshAdmin();
+  if (mode === 'passenger' && passenger) { loadWallet(); loadRecents(); }
+  if (mode === 'driver' && driver) loadEarnings();
+  window.scrollTo(0, 0);
+}
+function syncAppShell() {
+  if (!appMode) { showEntry(); return; }
+  role = appMode;
+  const authNeeded = (appMode === 'passenger' && !passenger) || (appMode === 'driver' && !driver);
+  document.body.className = 'mode-' + appMode + (appMode === 'driver' ? ' driver-mode' : '') + (authNeeded ? ' auth-needed' : '');
+  $('entry-screen').classList.add('hidden');
+  if ($('brand-name')) $('brand-name').textContent = appMode === 'passenger' ? 'Via Passageiro'
+    : appMode === 'driver' ? 'Via Motorista' : 'Via Admin';
+  $('mode-label').textContent = 'Boituva/SP';
+  // Painéis
+  $('panel-passenger').classList.toggle('hidden', appMode !== 'passenger' || authNeeded);
+  $('panel-driver').classList.toggle('hidden', appMode !== 'driver');
+  $('panel-driver').classList.toggle('auth-only', appMode === 'driver' && authNeeded);
+  $('panel-admin').classList.toggle('hidden', appMode !== 'admin');
+  $('pax-auth-screen').classList.toggle('hidden', !(appMode === 'passenger' && authNeeded));
+  if (appMode === 'driver') {
+    $('drv-auth').classList.toggle('hidden', !!driver);
+    $('drv-main').classList.toggle('hidden', !driver);
+  }
+  // Bottom nav só dentro do app logado
+  $('pax-bottomnav').classList.toggle('hidden', appMode !== 'passenger' || authNeeded);
+  $('drv-bottomnav').classList.toggle('hidden', appMode !== 'driver' || authNeeded);
+  // Mapa: passageiro/motorista só no Início; admin usa o mapa da frota; auth sem mapa
+  const showMap = !authNeeded && (
+    (appMode === 'passenger' && paxTab === 'ride') ||
+    (appMode === 'driver' && drvTab === 'offers'));
+  $('map-wrap').classList.toggle('hidden', !showMap);
+  setMapStyleForRole(appMode);
+  if (showMap && map && map.resize) setTimeout(() => { try { map.resize(); } catch {} }, 60);
+  // SSE do papel logado
+  if (authNeeded) disconnectSSE();
+  else if (appMode === 'passenger') connectSSE('passenger', passenger.id);
+  else if (appMode === 'driver') connectSSE('driver', driver.id);
+  else if (appMode === 'admin') connectSSE('admin', 'admin');
+  updateNotifStatus();
+}
+function logoutPassenger() {
+  passenger = null;
+  localStorage.removeItem('via_novo_passenger');
+  setRideId(null); hideCarMarker();
+  toast('Você saiu da conta de passageiro.');
+  location.href = '/';
+}
+function logoutDriver() {
+  stopGpsWatch();
+  driver = null;
+  localStorage.removeItem('via_novo_driver');
+  toast('Você saiu da conta de motorista.');
+  location.href = '/';
+}
+
+// ---------- navegação por abas (bottom nav / sidebar) ----------
+function showPaxTab(tab) {
+  paxTab = tab;
+  document.querySelectorAll('[data-ppane]').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-ppane') !== tab));
+  document.querySelectorAll('#pax-bottomnav [data-ptab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-ptab') === tab));
+  if (tab === 'wallet') { loadWallet(); renderWalletCoupons(); }
+  if (tab === 'history') { loadPaxHistory(); loadPaxNotif(); }
+  if (tab === 'ride') loadRecents();
+  syncAppShell();
+  window.scrollTo(0, 0);
+}
+function showDrvTab(tab) {
+  drvTab = tab;
+  document.querySelectorAll('[data-dpane]').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-dpane') !== tab));
+  document.querySelectorAll('#drv-bottomnav [data-dtab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-dtab') === tab));
+  if (tab === 'earnings') loadEarnings();
+  if (tab === 'support') { loadDrvNotif(); loadDrvSupport(); renderDriverPromos(); }
+  syncAppShell();
+  window.scrollTo(0, 0);
+}
+function showAdminTab(tab) {
+  adminTab = tab;
+  document.querySelectorAll('[data-apane]').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-apane') !== tab));
+  document.querySelectorAll('[data-atab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-atab') === tab));
+  if (tab === 'overview' && adminMap && adminMap.resize) setTimeout(() => { try { adminMap.resize(); updateAdminMapData(); } catch {} }, 80);
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('#pax-bottomnav [data-ptab]').forEach(b => b.addEventListener('click', () => showPaxTab(b.getAttribute('data-ptab'))));
+document.querySelectorAll('#drv-bottomnav [data-dtab]').forEach(b => b.addEventListener('click', () => showDrvTab(b.getAttribute('data-dtab'))));
+document.querySelectorAll('[data-atab]').forEach(b => b.addEventListener('click', () => showAdminTab(b.getAttribute('data-atab'))));
+
+// ---------- passageiro: carteira / recentes / contatos / dividir / item perdido ----------
+async function loadWallet() {
+  if (!passenger) return;
+  try {
+    const w = await api(`/api/passengers/${passenger.id}/wallet`);
+    walletInfo = w;
+    const balance = w.balanceCents ?? w.walletCents ?? w.balance ?? 0;
+    if ($('wallet-balance')) $('wallet-balance').textContent = BRL(balance);
+    const txs = w.transactions || w.history || w.movements || [];
+    if ($('wallet-history')) $('wallet-history').innerHTML = txs.map(t =>
+      `<div class="card">${t.kind === 'recharge' ? '➕' : '➖'} ${BRL(Math.abs(t.amountCents ?? t.amount ?? 0))} — ${t.label || t.kind || 'Movimentação'}${t.createdAt ? `<br><span class="mut">${new Date(t.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
+    ).join('') || '<p class="mut">Sem movimentações.</p>';
+  } catch {}
+  renderWalletCoupons();
+}
+function renderWalletCoupons() {
+  const box = $('wallet-coupons'); if (!box) return;
+  const coupons = (overview && overview.coupons || []).filter(c => c.active);
+  box.innerHTML = coupons.map(c => `<div class="card"><b>${c.code}</b> — ${c.kind === 'percent' ? c.value + '% de desconto' : BRL(c.value) + ' de desconto'}<br><button class="btn" onclick="useCoupon('${c.code.replace(/'/g, '')}')">Usar na próxima corrida</button></div>`).join('')
+    || '<p class="mut">Nenhum cupom no momento.</p>';
+}
+function useCoupon(code) {
+  $('coupon-input').value = code;
+  showPaxTab('ride');
+  toast('Cupom ' + code + ' aplicado — veja o preço detalhado ao pedir.');
+}
+async function rechargePassengerWallet() {
+  if (!passenger) return toast('Entre primeiro.');
+  const v = parseFloat($('wallet-amount').value);
+  if (!v || v <= 0) return toast('Digite o valor da recarga em reais.');
+  try {
+    const r = await api(`/api/passengers/${passenger.id}/wallet/recharge`, 'POST', { amountCents: Math.round(v * 100), method: 'Pix' });
+    if (r && r.passenger) { passenger = r.passenger; localStorage.setItem('via_novo_passenger', JSON.stringify(passenger)); }
+    $('wallet-amount').value = '';
+    toast('Recarga de ' + BRL(Math.round(v * 100)) + ' registrada (Pix).');
+    loadWallet();
+  } catch (e) { toast(e.message); }
+}
+async function loadRecents() {
+  if (!passenger || !$('pax-recents')) return;
+  try {
+    const r = await api(`/api/passengers/${passenger.id}/recents`);
+    const list = Array.isArray(r) ? r : (r.recents || r.destinations || []);
+    $('pax-recents').innerHTML = list.slice(0, 6).map(x => {
+      const label = x.label || x.address || x.toLabel || 'Destino';
+      const lat = x.lat ?? x.toLat, lng = x.lng ?? x.toLng;
+      const click = (lat != null && lng != null)
+        ? `onclick="useFavorite(${lat},${lng},'${String(label).replace(/'/g, '')}')"` : '';
+      return `<button class="recent-row" ${click}><span>🕘</span><span class="grow">${label}</span><span aria-hidden="true">→</span></button>`;
+    }).join('') || '<p class="mut">Seus destinos recentes aparecem aqui.</p>';
+  } catch {}
+}
+function renderTrustedContacts() {
+  const box = $('trusted-list'); if (!box) return;
+  box.innerHTML = trustedContacts.map(c => `<div class="card">👤 <b>${c.name}</b> • ${c.phone}</div>`).join('')
+    || '<p class="mut">Nenhum contato de confiança.</p>';
+}
+async function addTrustedContact() {
+  if (!passenger) return toast('Entre primeiro.');
+  const name = $('trusted-name').value.trim(), phone = $('trusted-phone').value.trim();
+  if (!name || !phone) return toast('Informe nome e telefone do contato.');
+  try {
+    const r = await api(`/api/passengers/${passenger.id}/trusted-contacts`, 'POST', { name, phone });
+    const list = Array.isArray(r) ? r : (r.trustedContacts || r.contacts || null);
+    if (list) trustedContacts = list; else trustedContacts.push({ name, phone });
+    $('trusted-name').value = ''; $('trusted-phone').value = '';
+    renderTrustedContacts();
+    toast('Contato de confiança salvo!');
+  } catch (e) { toast(e.message); }
+}
+async function splitRide() {
+  if (!rideId) return toast('Peça uma corrida primeiro — a divisão é da corrida atual.');
+  const phone = $('split-phone').value.trim();
+  if (!phone) return toast('Digite o telefone de quem vai dividir.');
+  try {
+    const r = await api(`/api/rides/${rideId}/split`, 'POST', { phone, passengerPhone: phone, parts: 2 });
+    const msg = r && r.message ? r.message : 'Tarifa dividida com ' + phone + ' — cada um paga metade.';
+    if ($('split-out')) $('split-out').textContent = msg;
+    toast(msg);
+  } catch (e) { toast(e.message); }
+}
+function prefillLostItem(id) {
+  if ($('lost-ride')) $('lost-ride').value = id;
+  toast('Descreva o item perdido e toque em "Avisar item perdido".');
+  const el = $('lost-text'); if (el) el.focus();
+}
+async function reportLostItem() {
+  const id = $('lost-ride').value;
+  const text = $('lost-text').value.trim();
+  if (!id || !text) return toast('Informe o nº da corrida e o que você esqueceu.');
+  try {
+    await api(`/api/rides/${id}/lost-item`, 'POST', { text, description: text, passengerId: passenger ? passenger.id : null });
+    $('lost-text').value = '';
+    toast('Item perdido avisado! O admin e o motorista foram notificados.');
+  } catch (e) { toast(e.message); }
+}
+function shareReferral() {
+  const code = passenger && passenger.referralCode;
+  if (!code) return toast('Entre para ver seu código de indicação.');
+  const text = 'Use meu código ' + code + ' no Via (corridas em Boituva) e ganhe R$ 5 em cupom!';
+  if (navigator.share) navigator.share({ title: 'Via', text }).catch(() => {});
+  else if (navigator.clipboard) { navigator.clipboard.writeText(text).catch(() => {}); toast('Código de indicação copiado!'); }
+  else toast(text);
+}
+
+// ---------- motorista: ganhos estendidos / saque / configurações / documentos ----------
+function barChartHtml(items, fmt) {
+  if (!items.length) return '<p class="mut">Sem dados ainda.</p>';
+  const max = Math.max.apply(null, items.map(i => i.v).concat([1]));
+  return '<div class="bar-chart">' + items.map(i =>
+    `<div class="bar"><b>${fmt(i.v)}</b><i style="height:${Math.max(4, Math.round(i.v / max * 72))}px"></i><span>${i.label}</span></div>`
+  ).join('') + '</div>';
+}
+function missionHtml(m) {
+  if (!m || !(m.target > 0)) return '<p class="mut">Nenhuma missão ativa no momento.</p>';
+  const pct = Math.min(100, Math.round((m.progress || 0) / m.target * 100));
+  return `🎯 Faça <b>${m.target} corridas</b> e ganhe <b>${BRL(m.bonusCents || 0)}</b> de bônus.<br>
+    Progresso: <b>${m.progress || 0}/${m.target}</b> (${pct}%)${m.claimed ? ' • ✅ bônus já recebido' : ''}
+    <div class="progress"><div style="width:${pct}%"></div></div>`;
+}
+function renderDriverEarningsExtra(e) {
+  if ($('drv-goal-mini')) {
+    $('drv-goal-mini').textContent = BRL(e.day || 0);
+    $('drv-goal-mini-sub').textContent = 'de ' + BRL(e.goalCents || 20000) + ' • ' + (e.goalProgressPct || 0) + '%';
+  }
+  if ($('drv-earnings-chart')) {
+    const byDay = (e.byDay || []).slice(-7);
+    $('drv-earnings-chart').innerHTML = barChartHtml(
+      byDay.map(d => ({ label: String(d.d || d.day || '').slice(5), v: d.revenue ?? d.earningsCents ?? d.amountCents ?? 0 })),
+      v => BRL(v));
+  }
+  if ($('drv-mission')) $('drv-mission').innerHTML = missionHtml(e.missions || e.mission);
+  renderDriverPromos();
+  if ($('drv-breakdown')) {
+    const rows = e.breakdown || [];
+    $('drv-breakdown').innerHTML = rows.map(r =>
+      `<div class="card">#${r.rideId ?? r.id ?? ''} — <b>${BRL(r.fareCents ?? r.amountCents ?? 0)}</b>${r.commissionCents != null ? ' • comissão −' + BRL(r.commissionCents) : ''}${r.netCents != null ? ' • líquido <b>' + BRL(r.netCents) + '</b>' : ''}${r.fromLabel ? `<br>${r.fromLabel} → ${r.toLabel || ''}` : ''}${r.createdAt ? `<br><span class="mut">${new Date(r.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
+    ).join('') || '<p class="mut">Sem corridas concluídas ainda.</p>';
+  }
+  if ($('drv-withdrawals')) {
+    const ws = e.withdrawals || [];
+    $('drv-withdrawals').innerHTML = ws.map(w =>
+      `<div class="card">💸 ${BRL(w.amountCents ?? w.amount ?? 0)} — ${w.status || 'solicitado'}${w.pixKey ? ' • Pix ' + w.pixKey : ''}${w.createdAt ? `<br><span class="mut">${new Date(w.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
+    ).join('') || '<p class="mut">Nenhum saque ainda.</p>';
+  }
+}
+function renderDriverPromos() {
+  const box = $('drv-promos'); if (!box) return;
+  const m = lastEarnings && (lastEarnings.missions || lastEarnings.mission);
+  const coupons = (overview && overview.coupons || []).filter(c => c.active);
+  box.innerHTML = missionHtml(m)
+    + (coupons.length ? '<br>🎟️ Cupons ativos para passageiros: ' + coupons.map(c => '<b>' + c.code + '</b>').join(', ') : '');
+}
+async function withdrawEarnings() {
+  if (!driver) return toast('Entre primeiro.');
+  const v = parseFloat($('withdraw-amount').value);
+  const pixKey = $('withdraw-pix').value.trim();
+  if (!v || v <= 0) return toast('Digite o valor do saque em reais.');
+  if (!pixKey) return toast('Informe sua chave Pix para receber.');
+  try {
+    await api(`/api/drivers/${driver.id}/withdraw`, 'POST', { amountCents: Math.round(v * 100), pixKey });
+    $('withdraw-amount').value = '';
+    toast('Saque de ' + BRL(Math.round(v * 100)) + ' solicitado! O admin paga no seu Pix.');
+    loadEarnings();
+  } catch (e) { toast(e.message); }
+}
+function fillDriverSettingsUI() {
+  if ($('set-drv-sound')) $('set-drv-sound').checked = driverSettings.sound !== false;
+  if ($('set-drv-vibration')) $('set-drv-vibration').checked = driverSettings.vibration !== false;
+  if ($('set-drv-nav')) $('set-drv-nav').value = driverSettings.navigation || 'google';
+  document.querySelectorAll('#set-drv-categories input[type=checkbox]').forEach(cb => {
+    cb.checked = (driverSettings.categories || []).includes(cb.value);
+  });
+  const dm = driver && driver.destinationMode;
+  if ($('dest-mode-status')) $('dest-mode-status').textContent = dm && dm.enabled
+    ? 'Modo destino ativo' + (dm.label || dm.address ? ': ' + (dm.label || dm.address) : '') + '.' : '';
+}
+async function saveDriverSettings() {
+  driverSettings = {
+    sound: $('set-drv-sound').checked,
+    vibration: $('set-drv-vibration').checked,
+    categories: [...document.querySelectorAll('#set-drv-categories input[type=checkbox]:checked')].map(cb => cb.value),
+    navigation: $('set-drv-nav').value
+  };
+  localStorage.setItem('via_driver_settings', JSON.stringify(driverSettings));
+  if (!driver) return toast('Configurações salvas neste aparelho.');
+  try {
+    await api(`/api/drivers/${driver.id}/settings`, 'POST', {
+      soundEnabled: driverSettings.sound, vibrationEnabled: driverSettings.vibration,
+      categories: driverSettings.categories, acceptedCategories: driverSettings.categories,
+      navigationApp: driverSettings.navigation
+    });
+    toast('Configurações salvas!');
+  } catch (e) { toast('Salvo neste aparelho. Servidor: ' + e.message); }
+}
+async function setDestinationMode(enabled) {
+  if (!driver) return toast('Entre primeiro.');
+  const address = $('dest-mode-address').value.trim();
+  if (enabled && !address) return toast('Digite o destino (ex.: Centro, Boituva).');
+  try {
+    let lat = null, lng = null;
+    if (enabled) {
+      const list = await api('/api/geocode?q=' + encodeURIComponent(address)).catch(() => []);
+      if (list && list.length) { lat = list[0].lat; lng = list[0].lng; }
+    }
+    const r = await api(`/api/drivers/${driver.id}/destination-mode`, 'POST',
+      { enabled, address, label: address, lat, lng });
+    if (r && r.driver) { driver = r.driver; localStorage.setItem('via_novo_driver', JSON.stringify(driver)); }
+    if ($('dest-mode-status')) $('dest-mode-status').textContent = enabled
+      ? 'Modo destino ativo: ' + address + ' — só corridas nessa direção.' : 'Modo destino desligado.';
+    toast(enabled ? 'Modo destino ativado!' : 'Modo destino desativado.');
+  } catch (e) { toast(e.message); }
+}
+function driverDocDates() {
+  const saved = JSON.parse(localStorage.getItem('via_driver_docs') || '{}');
+  return {
+    cnh: (driver && (driver.cnhExpiresAt || driver.cnhExpiry)) || saved.cnh || '',
+    crlv: (driver && (driver.crlvExpiresAt || driver.documentExpiresAt)) || saved.crlv || ''
+  };
+}
+function renderDriverDocs() {
+  const dates = driverDocDates();
+  if ($('doc-cnh-exp') && dates.cnh) $('doc-cnh-exp').value = String(dates.cnh).slice(0, 10);
+  if ($('doc-crlv-exp') && dates.crlv) $('doc-crlv-exp').value = String(dates.crlv).slice(0, 10);
+  const box = $('drv-docs-warning'); if (!box) return;
+  const warns = [];
+  [['CNH', dates.cnh], ['CRLV', dates.crlv]].forEach(([name, d]) => {
+    if (!d) { warns.push(`<div class="doc-warn">⚠️ Informe a validade da ${name} para o app avisar antes de vencer.</div>`); return; }
+    const days = Math.ceil((new Date(d).getTime() - Date.now()) / 86400000);
+    if (days < 0) warns.push(`<div class="doc-warn expired">🚨 ${name} vencida há ${-days} dia(s)! Renove para continuar dirigindo.</div>`);
+    else if (days <= 30) warns.push(`<div class="doc-warn">⚠️ ${name} vence em ${days} dia(s) (${new Date(d).toLocaleDateString('pt-BR')}).</div>`);
+  });
+  box.innerHTML = warns.join('');
+}
+async function saveDriverDocs() {
+  const docs = { cnh: $('doc-cnh-exp').value, crlv: $('doc-crlv-exp').value };
+  localStorage.setItem('via_driver_docs', JSON.stringify(docs));
+  renderDriverDocs();
+  if (driver) {
+    try {
+      await api(`/api/drivers/${driver.id}/settings`, 'POST',
+        { cnhExpiresAt: docs.cnh || null, crlvExpiresAt: docs.crlv || null });
+    } catch {}
+  }
+  toast('Validades dos documentos salvas!');
+}
+function updateDriverDemand() {
+  const el = $('drv-demand'); if (!el || !overview) return;
+  const s = overview.stats || {};
+  el.textContent = (s.ridesInProgress || 0) + ' corrida(s)';
+}
+
+// ---------- admin: KPIs / gráficos / buscas / despacho / broadcast / export ----------
+function renderAdminKpis(s) {
+  const box = $('admin-kpis'); if (!box) return;
+  const kpi = (label, value, sub, accent) =>
+    `<div class="stat-card${accent ? ' accent' : ''}"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-sub">${sub || ''}</div></div>`;
+  box.innerHTML =
+    kpi('Faturamento', BRL(s.totalRevenueCents || s.totalFaresCents || 0), 'comissão ' + BRL(s.commissionTotalCents || 0), true) +
+    kpi('Corridas', s.totalRides || 0, (s.completedRides || 0) + ' concluídas • ' + (s.ridesInProgress || 0) + ' em andamento') +
+    kpi('Motoristas online', s.driversOnline || 0, (s.totalDrivers || 0) + ' no total • ' + (s.driversPending || 0) + ' aguardando') +
+    kpi('Passageiros', s.totalPassengers || 0, 'pendentes ' + BRL(s.pendingCents || 0));
+}
+function renderAdminDayCharts(byDay) {
+  const days = (byDay || []).slice(-14);
+  if ($('admin-revenue-chart')) $('admin-revenue-chart').innerHTML = barChartHtml(
+    days.map(d => ({ label: String(d.d || '').slice(5), v: d.revenue || 0 })), v => BRL(v));
+  if ($('admin-rides-chart')) $('admin-rides-chart').innerHTML = barChartHtml(
+    days.map(d => ({ label: String(d.d || '').slice(5), v: d.rides || 0 })), v => String(v));
+}
+function renderAdminStatusChart() {
+  const box = $('admin-chart'); if (!box || !overview || !overview.stats) return;
+  const s = overview.stats;
+  box.innerHTML = barChartHtml([
+    { label: 'Concluídas', v: s.completedRides || 0 },
+    { label: 'Em andamento', v: s.ridesInProgress || 0 },
+    { label: 'Canceladas', v: s.cancelledRides || 0 },
+    { label: 'Total', v: s.totalRides || 0 }
+  ], v => String(v));
+}
+function fillAdminSettings(st) {
+  if (!st) return;
+  const set = (id, v) => { if ($(id) && v != null) $(id).value = v; };
+  set('set-min-fare', st.minFareCents ?? '');
+  set('set-dispatch-radius', st.dispatchRadiusKm ?? '');
+  set('set-offer-timeout', st.offerTimeoutSec ?? '');
+  set('set-city', st.cityName ?? 'Boituva');
+  set('set-service-area', st.serviceArea ?? '');
+  set('set-owner-pix', st.ownerPixKey ?? '');
+  if ($('set-mission-on')) $('set-mission-on').checked = !!st.missionEnabled;
+  set('set-mission-rides', st.missionRides ?? '');
+  set('set-mission-bonus', st.missionBonusCents ?? '');
+}
+function renderAdminDrivers() {
+  if (!overview) return;
+  const q = ($('admin-drivers-search') ? $('admin-drivers-search').value : '').toLowerCase();
+  const list = overview.drivers.filter(d => !q ||
+    [d.name, d.plate, d.phone, d.email, d.carModel].join(' ').toLowerCase().includes(q));
+  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '✅ identidade' : '⚠️ identidade não verificada'} ${d.flagged ? '🚩 suspeito' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '🟢 online' : 'offline'} • Indicação: ${d.referralCode || '—'}<br>
+      ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
+      <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
+      <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
+    || '<p class="mut">Nenhum motorista encontrado.</p>';
+}
+function renderAdminPassengers() {
+  if (!overview) return;
+  const q = ($('admin-passengers-search') ? $('admin-passengers-search').value : '').toLowerCase();
+  const list = overview.passengers.filter(p => !q ||
+    [p.name, p.phone, p.cpf, p.email].join(' ').toLowerCase().includes(q));
+  $('admin-passengers').innerHTML = list.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'} ${p.flagged ? '🚩 suspeito' : ''}<br>${p.phone} • CPF ${p.cpf} • Indicação: ${p.referralCode || '—'}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button class="btn" onclick="flagPassenger(${p.id},${!p.flagged})">${p.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
+    || '<p class="mut">Nenhum passageiro encontrado.</p>';
+}
+function renderAdminRides() {
+  if (!overview) return;
+  const q = ($('admin-rides-search') ? $('admin-rides-search').value : '').toLowerCase();
+  const status = $('admin-rides-status') ? $('admin-rides-status').value : '';
+  const onlineDrivers = overview.drivers.filter(d => d.online && d.status === 'approved');
+  const list = overview.rides.filter(r =>
+    (!status || r.status === status) &&
+    (!q || [r.id, r.fromLabel, r.toLabel, r.payment, r.status].join(' ').toLowerCase().includes(q)));
+  $('admin-rides').innerHTML = list.slice(0, 50).map(r => {
+    const waiting = ['requesting', 'searching'].includes(r.status);
+    const dispatch = waiting ? `<div class="dispatch-row">
+        <select id="dispatch-driver-${r.id}" aria-label="Motorista para despacho manual">
+          ${onlineDrivers.map(d => `<option value="${d.id}">${d.name} • ${d.carModel} • ${d.plate}</option>`).join('') || '<option value="">Nenhum motorista online</option>'}
+        </select>
+        <button class="btn green" onclick="dispatchManual(${r.id})">Despachar manualmente</button></div>` : '';
+    return `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br>${r.fromLabel} → ${r.toLabel}<br>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? '↩️ estornada ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
+  }).join('') || '<p class="mut">Nenhuma corrida encontrada.</p>';
+}
+async function dispatchManual(rideId_) {
+  const sel = $('dispatch-driver-' + rideId_);
+  const driverId = sel ? +sel.value : 0;
+  if (!driverId) return toast('Nenhum motorista online para despachar.');
+  try {
+    await api(`/api/admin/rides/${rideId_}/dispatch-manual`, 'POST', { driverId });
+    toast('Corrida #' + rideId_ + ' despachada manualmente!');
+    refreshAdmin();
+  } catch (e) { toast(e.message); }
+}
+async function saveCategory(id) {
+  try {
+    await api('/api/admin/categories', 'POST', {
+      id, categoryId: id,
+      multiplier: +$('cat-mult-' + id).value,
+      active: $('cat-active-' + id).checked
+    });
+    toast('Categoria salva!');
+    refreshAdmin();
+  } catch (e) { toast(e.message); }
+}
+async function sendBroadcast() {
+  const audience = $('broadcast-audience').value;
+  const text = $('broadcast-text').value.trim();
+  if (!text) return toast('Digite o texto do aviso.');
+  try {
+    await api('/api/admin/broadcast', 'POST', { audience, text, message: text });
+    $('broadcast-text').value = '';
+    toast('Aviso enviado para ' + (audience === 'all' ? 'todos' : audience === 'drivers' ? 'motoristas' : 'passageiros') + '!');
+  } catch (e) { toast(e.message); }
+}
+async function exportAdminCSV(kind) {
+  try {
+    const headers = {};
+    if (adminPassword) headers['X-Admin-Password'] = adminPassword;
+    const r = await fetch('/api/admin/export?kind=' + encodeURIComponent(kind), { headers });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || ('Erro ' + r.status));
+    }
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'via-' + kind + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('CSV de ' + kind + ' exportado!');
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- tempo real: SSE por papel + notificações do navegador ----------
+// Apps separados: /passageiro, /motorista, /admin (backend injeta window.__VIA_APP__).
+function routedApp() {
+  if (window.__VIA_APP__) return window.__VIA_APP__;
+  const seg = location.pathname.split('/').filter(Boolean)[0];
+  if (seg === 'passageiro') return 'passenger';
+  if (seg === 'motorista') return 'driver';
+  if (seg === 'admin') return 'admin';
+  return null;
+}
+function scheduleSseRefresh() {
+  clearTimeout(ssePollTimer);
+  ssePollTimer = setTimeout(() => { poll(); }, 250);
+}
+function connectSSE(sseRole, id) {
+  const key = sseRole + ':' + id;
+  if (sseSource && sseKey === key) return;
+  disconnectSSE();
+  if (!window.EventSource) return; // sem SSE: polling de reserva continua
+  sseKey = key;
+  try {
+    sseSource = new EventSource('/api/events?role=' + encodeURIComponent(sseRole) + '&id=' + encodeURIComponent(id));
+  } catch { sseSource = null; return; }
+  const onEvent = type => ev => {
+    let data = {};
+    try { data = JSON.parse(ev.data || '{}'); } catch { data = { text: ev.data }; }
+    const text = data.text || data.message || data.title || '';
+    if (type === 'offer') {
+      playOfferSound(); // respeita som/vibração das configurações do motorista
+      showBrowserNotification('Nova corrida no Via!', text || 'Você recebeu uma oferta de corrida em Boituva.');
+      toast(text || '📣 Nova oferta de corrida!');
+    } else if (type === 'broadcast' || type === 'notification') {
+      toast('🔔 ' + (text || 'Nova notificação'));
+      showBrowserNotification('Via', text || 'Nova notificação');
+      if (appMode === 'passenger') loadPaxNotif();
+      if (appMode === 'driver') loadDrvNotif();
+    } else if (type === 'chat') {
+      toast('💬 Nova mensagem no chat da corrida');
+    } else if (type === 'ride' && text) {
+      toast(text);
+    }
+    if (type === 'position') pollLive();
+    if (appMode === 'admin') { clearTimeout(sseAdminTimer); sseAdminTimer = setTimeout(refreshAdmin, 1000); }
+    scheduleSseRefresh(); // dispara poll() existente: ofertas, corrida, chat, live
+  };
+  ['offer', 'ride', 'chat', 'notification', 'position', 'broadcast'].forEach(t =>
+    sseSource.addEventListener(t, onEvent(t)));
+  sseSource.onmessage = onEvent('message');
+  sseSource.onerror = () => { /* EventSource reconecta sozinho; polling cobre o intervalo */ };
+}
+function disconnectSSE() {
+  if (sseSource) { try { sseSource.close(); } catch {} }
+  sseSource = null; sseKey = '';
+}
+function showBrowserNotification(title, body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    new Notification(title, { body, icon: '/icon-192.png', tag: 'via-offer' });
+  } catch {}
+}
+async function requestNotifications() {
+  if (!('Notification' in window)) return toast('Este navegador não suporta notificações.');
+  try {
+    const perm = await Notification.requestPermission();
+    updateNotifStatus();
+    toast(perm === 'granted' ? 'Notificações ativadas!' : 'Permissão de notificação não concedida.');
+    if (perm === 'granted') showBrowserNotification('Via', 'Notificações ativadas — você será avisado das corridas.');
+  } catch { toast('Não foi possível ativar as notificações.'); }
+}
+function updateNotifStatus() {
+  const txt = !('Notification' in window) ? 'Notificações não suportadas neste navegador.'
+    : Notification.permission === 'granted' ? '🔔 Notificações ativadas neste aparelho.'
+    : Notification.permission === 'denied' ? 'Notificações bloqueadas — libere nas configurações do navegador.'
+    : 'Ative para ser avisado de ofertas e corridas mesmo com a tela apagada.';
+  if ($('pax-notif-status')) $('pax-notif-status').textContent = txt;
+  if ($('drv-notif-status')) $('drv-notif-status').textContent = txt;
+}
+
+// ---------- inicialização v5 (apps separados por rota) ----------
+(function initViaV5() {
+  initMap();
+  updateFollowBtn(); updateOnlineBanner();
+  applyPassenger();
+  applyDriver();
+  refreshOverview().then(() => { renderWalletCoupons(); updateDriverDemand(); }).catch(() => {});
+  api('/api/admin/status').then(s => {
+    $('admin-lock-note').textContent = s.protected
+      ? 'Painel admin protegido por senha do servidor (ADMIN_PASSWORD). Digite a senha acima.'
+      : 'Painel admin aberto (nenhuma senha configurada no servidor). Para proteger, defina ADMIN_PASSWORD no Railway.';
+  }).catch(() => {});
+  const app = routedApp();
+  if (app) {
+    // /passageiro, /motorista ou /admin: abre direto naquele app, sem abas dos outros.
+    setAppMode(app);
+  } else {
+    // Raiz /: tela de entrada com os três acessos (destaca o último app usado).
+    showEntry();
+    const last = localStorage.getItem('via_app_mode');
+    const badge = document.getElementById('entry-last-' + last);
+    if (badge) badge.classList.remove('hidden');
+  }
+  pollTimer = setInterval(poll, 2500); poll(); // polling de reserva do SSE
+  if ('serviceWorker' in navigator) {
+    if (app === 'passenger') navigator.serviceWorker.register('/passageiro/sw.js', { scope: '/passageiro' }).catch(() => {});
+    else if (app === 'driver') navigator.serviceWorker.register('/motorista/sw.js', { scope: '/motorista' }).catch(() => {});
+    else if (app === 'admin') navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin' }).catch(() => {});
+    else navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+})();

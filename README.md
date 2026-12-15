@@ -167,3 +167,64 @@ dentro do app (o botão de navegar abre o Google Maps). Para isso no futuro:
 chave do Google Maps Platform ou Mapbox (exige cartão) — opcional, não
 configurado. Push com o app fechado (Firebase) e Pix/cartão automáticos
 (Mercado Pago) também continuam pendentes e não são fingidos.
+
+## v5 — app completo estilo Uber/99 (telas de app + tempo real)
+
+- **Telas de app de verdade**: tela de entrada (Passageiro ou Motorista,
+  lembrada no aparelho), login/cadastro em tela própria, passageiro com
+  navegação inferior (Início/Atividade/Carteira/Conta), motorista escuro
+  com navegação inferior (Início/Ganhos/Caixa de entrada/Conta) e admin
+  como dashboard com barra lateral, KPIs, gráficos, busca/filtros e
+  configurações completas.
+- **Tempo real por SSE** (`GET /api/events?role=&id=`): ofertas, status da
+  corrida, chat, posição do carro, notificações e avisos do admin chegam
+  na hora, sem esperar o poll (que continua como reserva). GPS do
+  motorista a cada ~2s, carrinho animado girando na direção, ETA ao vivo.
+- **Configurações que afetam o sistema**: tarifa base/por km/mínima,
+  categorias e multiplicadores, comissão %, preço dinâmico e máximo,
+  taxa/tempo de cancelamento, espera, raio de despacho, tempo de oferta,
+  cidade/área, chave Pix do dono, missões e senha do admin (guardada com
+  hash; nenhuma resposta da API devolve hash/token).
+- **Passageiro**: preço detalhado antes de confirmar (base + km +
+  dinâmico − cupom = total), recentes, favoritos, carteira com saldo e
+  recarga registrada, dividir tarifa, contatos de confiança, kit de
+  segurança, avaliação com tags/comentário, item esquecido, ajuda.
+- **Motorista**: ganhos com gráfico por dia e detalhamento por corrida
+  (tarifa/comissão/líquido), meta, horas online, aceitação/cancelamento,
+  carteira/recarga/extrato/saque registrado, missões com bônus em
+  crédito (admin configura; paga de verdade no crédito, 1x/dia),
+  documentos com aviso de validade, categorias aceitas, som/vibração,
+  app de navegação e modo destino (2 usos/dia, só corridas na direção).
+- **Admin**: exportar CSV (corridas/motoristas/financeiro), despacho
+  manual, mensagem para todos (broadcast), busca/filtros, relatórios,
+  cupons, denúncias/suporte, log de ações.
+- **Despacho v2**: motorista mais próximo dentro do raio configurado,
+  ocupado fora da disputa, categorias aceitas e modo destino respeitados,
+  re-despacho automático após o tempo de oferta configurado.
+
+### Limites honestos (exigem serviço/chave pagos ou conta de desenvolvedor)
+
+- **Trânsito ao vivo**: precisa Google Maps Platform ou Mapbox (cartão).
+- **Navegação por voz dentro do app**: precisa SDK pago (Mapbox/Google);
+  hoje o botão abre Google Maps/Waze.
+- **Push com o app fechado**: precisa Firebase Cloud Messaging + chaves
+  VAPID e servidor de push; hoje há notificação no app aberto (SSE +
+  Notification API + som/vibração), sem fingir push fechado.
+- **Pix/cartão automáticos**: precisa gateway (ex.: Mercado Pago) com
+  conta e chaves do dono; hoje Pix/dinheiro/cartão são registrados e a
+  recarga/saque são registros para o admin conferir/pagar na chave Pix.
+- **APK/Play Store**: precisa conta de desenvolvedor Google (US$ 25) e
+  build Android; hoje é PWA instalável pelo navegador.
+- **Entregas/frete**: não incluído nesta leva (só corridas de passageiro).
+
+### Apps separados, um sistema só
+
+- `/passageiro` — **Via Passageiro** (PWA instalável próprio, tema claro)
+- `/motorista` — **Via Motorista** (PWA instalável próprio, tema escuro)
+- `/admin` — **Via Admin** (painel com barra lateral)
+- `/` — entrada do Via com os três acessos
+
+Cada app instala como aplicativo diferente no celular (manifest e service
+worker próprios por escopo), com sessão separada, mas todos ligados no
+mesmo servidor/banco: a corrida pedida no Via Passageiro toca na hora no
+Via Motorista (SSE), e posição/ETA/chat/status ficam sincronizados.
