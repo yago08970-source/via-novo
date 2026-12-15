@@ -38,6 +38,62 @@ async function api(path, method = 'GET', body) {
   return j;
 }
 function saveAdminPass() { adminPassword = $('admin-pass').value.trim(); localStorage.setItem('via_novo_admin_pass', adminPassword); toast(adminPassword ? 'Senha do admin salva neste aparelho.' : 'Senha limpa.'); refreshAdmin(); }
+
+// ---- Ícones SVG (v6: nada de emoji como ícone de interface) ----
+const ICON_PATHS = {
+  home:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+  activity:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  wallet:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1.3" fill="currentColor" stroke="none"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/>',
+  users:'<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  inbox:'<path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6l2-8z"/>',
+  shield:'<path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/><path d="m9 12 2 2 4-4"/>',
+  star:'<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/>',
+  chat:'<path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/>',
+  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  nav:'<path d="M21 3 10.5 13.5"/><path d="M21 3 14 21l-3.5-7.5L3 10 21 3z"/>',
+  pin:'<path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/>',
+  car:'<path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/>',
+  moto:'<circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-4h3M9 10H6.5"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
+  gift:'<rect x="3.5" y="8" width="17" height="4"/><path d="M5.5 12v9h13v-9M12 8v13M12 8s-4.5.2-4.5-2.4C7.5 3.4 12 4 12 8zM12 8s4.5.2 4.5-2.4C16.5 3.4 12 4 12 8z"/>',
+  ticket:'<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5V8z"/><path d="M14 6v2M14 11v2M14 16v2"/>',
+  alert:'<path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/>',
+  check:'<path d="m4.5 12.5 5 5L19.5 7"/>',
+  flame:'<path d="M12 3s5.5 4.6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4 2.5-5.5.4 1.2 1.2 2.2 2.5 2.7C11 7.6 11.4 5.2 12 3z"/>',
+  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+  compass:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/>',
+  map:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
+  phone:'<path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.5-2.5L20 15v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 6.2 2 2 0 0 1 5 4z"/>',
+  download:'<path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/>',
+  swap:'<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/>',
+  idcard:'<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 17c.8-1.7 4.2-1.7 6 0M14.5 9.5H18M14.5 13H18"/>',
+  bank:'<path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20h18"/>',
+  trophy:'<path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 5H4.5a3.5 3.5 0 0 0 3.7 3.5M16 5h3.5a3.5 3.5 0 0 1-3.7 3.5M12 13v4M8.5 21h7M12 17l-1.8 4h3.6L12 17z"/>',
+  bag:'<path d="M5 8h14l-1.2 12.2a1.8 1.8 0 0 1-1.8 1.8H8a1.8 1.8 0 0 1-1.8-1.8L5 8z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/>',
+  link:'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/>',
+  bolt:'<path d="M13 2.5 4.5 13.5H11L9.5 21.5 18.5 10H12l1-7.5z"/>',
+  receipt:'<path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21V3z"/><path d="M9 8h6M9 12h6"/>',
+  megaphone:'<path d="m3 11 14-6v14L3 13v-2z"/><path d="M7 13v5a2 2 0 0 0 4 0v-3.6M20 9a4 4 0 0 1 0 6"/>',
+  chevron:'<path d="m9 5 7 7-7 7"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M5 12h14"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  flag:'<path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/>',
+  cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/>'
+};
+function icon(name, cls) {
+  return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || ICON_PATHS.pin) + '</svg>';
+}
+
+function emptyState(iconName, text) { return '<div class="empty-state">' + icon(iconName) + '<p>' + text + '</p></div>'; }
+const STATUS_LABEL = { requesting:'Procurando motorista', searching:'Procurando motorista', offers:'Aguardando resposta', scheduled:'Agendada', accepted:'Motorista a caminho', arrived:'Motorista chegou', in_progress:'Em viagem', completed:'Concluída', cancelled:'Cancelada', pending:'Pendente', approved:'Aprovado', rejected:'Rejeitado', blocked:'Bloqueado' };
+function statusPill(status) {
+  const cls = ['completed','approved'].includes(status) ? 'ok' : ['cancelled','rejected','blocked'].includes(status) ? 'bad' : ['in_progress','accepted','arrived'].includes(status) ? 'live' : 'pend';
+  return '<span class="pill ' + cls + '">' + (STATUS_LABEL[status] || status) + '</span>';
+}
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
 // Som da oferta (WebAudio, sem arquivo) + vibração, estilo Uber/TruHail.
 function playOfferSound() {
@@ -92,17 +148,154 @@ function addBuildings3D(m, dark) {
     }
   } catch {}
 }
-// Camadas próprias do Via (rota etc.) — precisam ser recriadas a cada troca de estilo.
+// Camadas próprias do Via (rota etc.) — recriadas a cada troca de estilo.
+// v6: DUAS linhas, como Uber/99 — tracejada verde = trecho até o embarque
+// (ou prévia da oferta), sólida = rota da viagem embarque -> destino.
+// O estado fica em routeState e é REAPLICADO no style.load: trocar para o
+// estilo escuro do motorista não apaga mais a linha.
+let routeState = { leg: null, legKind: null, trip: null };
+let rideMarkers = { pickup: null, dest: null };
+let leafletRoute = { solid: null, solidCase: null, dashed: null, dashedCase: null };
+let lastFitKey = '', lastOfferRouteKey = '';
+function routeColors() {
+  return mapStyleNow === 'dark'
+    ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#22c55e', dashedCase: 'rgba(0,0,0,.65)' }
+    : { solid: '#111827', solidCase: 'rgba(255,255,255,.95)', dashed: '#16a34a', dashedCase: 'rgba(255,255,255,.95)' };
+}
 function ensureMapLayers(m) {
   try {
-    if (!m.getSource('via-route')) m.addSource('via-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1f14', 'line-width': 9, 'line-opacity': 0.55 } });
-    if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#16a34a', 'line-width': 5, 'line-opacity': 0.95 } });
+    addBuildings3D(m, mapStyleNow === 'dark'); // prédios ANTES: a rota fica por cima
     if (!m.getSource('via-heat')) m.addSource('via-heat', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!m.getLayer('via-heat')) m.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': ['+', 14, ['*', ['coalesce', ['get', 'weight'], 1], 6]], 'circle-color': '#f97316', 'circle-opacity': 0.38, 'circle-blur': 0.5 } });
-    addBuildings3D(m, mapStyleNow === 'dark');
+    const c = routeColors();
+    if (!m.getSource('via-route')) m.addSource('via-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solidCase, 'line-width': 10, 'line-opacity': 0.95 } });
+    if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solid, 'line-width': 6, 'line-opacity': 1 } });
+    if (!m.getSource('via-route-dashed')) m.addSource('via-route-dashed', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!m.getLayer('via-route-dashed-casing')) m.addLayer({ id: 'via-route-dashed-casing', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashedCase, 'line-width': 9, 'line-opacity': 0.9, 'line-dasharray': [0.1, 1.9] } });
+    if (!m.getLayer('via-route-dashed')) m.addLayer({ id: 'via-route-dashed', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashed, 'line-width': 5.5, 'line-opacity': 1, 'line-dasharray': [0.1, 1.9] } });
+    // Cores por tema + rota sempre no topo (acima dos prédios 3D).
+    try {
+      m.setPaintProperty('via-route', 'line-color', c.solid);
+      m.setPaintProperty('via-route-casing', 'line-color', c.solidCase);
+      m.setPaintProperty('via-route-dashed', 'line-color', c.dashed);
+      m.setPaintProperty('via-route-dashed-casing', 'line-color', c.dashedCase);
+      ['via-route-casing', 'via-route', 'via-route-dashed-casing', 'via-route-dashed'].forEach(id => { if (m.getLayer(id)) m.moveLayer(id); });
+    } catch {}
     try { if (m.setFog) m.setFog({ range: [0.5, 10], color: mapStyleNow === 'dark' ? '#0b1220' : '#dbe7f3', 'horizon-blend': 0.1, 'high-color': '#8fb8dd', 'space-color': '#0b1220', 'star-intensity': 0 }); } catch {}
+    applyRouteState(); // reaplica a geometria guardada (style.load / troca de tema)
   } catch {}
+}
+function geoFeature(geometry) { return geometry ? { type: 'Feature', geometry, properties: {} } : { type: 'FeatureCollection', features: [] }; }
+function applyRouteState() {
+  if (mapEngine === 'maplibre') {
+    if (!map || !map.getSource) return;
+    try {
+      if (map.getSource('via-route')) map.getSource('via-route').setData(geoFeature(routeState.trip));
+      if (map.getSource('via-route-dashed')) map.getSource('via-route-dashed').setData(geoFeature(routeState.leg));
+    } catch {}
+    return;
+  }
+  if (mapEngine === 'leaflet' && map && window.L) {
+    const c = routeColors();
+    const draw = (key, geometry, style) => {
+      if (leafletRoute[key]) { map.removeLayer(leafletRoute[key]); leafletRoute[key] = null; }
+      if (geometry) leafletRoute[key] = L.geoJSON(geometry, { style }).addTo(map);
+    };
+    draw('solidCase', routeState.trip, { color: c.solidCase, weight: 10, opacity: .95, lineCap: 'round' });
+    draw('solid', routeState.trip, { color: c.solid, weight: 6, opacity: 1, lineCap: 'round' });
+    draw('dashedCase', routeState.leg, { color: c.dashedCase, weight: 9, opacity: .9, dashArray: '1 12', lineCap: 'round' });
+    draw('dashed', routeState.leg, { color: c.dashed, weight: 5.5, opacity: 1, dashArray: '1 12', lineCap: 'round' });
+    routeLine = leafletRoute.solid;
+  }
+}
+// Compat: setRouteData(geometry) = rota da viagem (sólida);
+// setRouteData(geometry, 'pickup') = trecho tracejado até o embarque.
+function setRouteData(geometry, kind) {
+  if (kind === 'pickup' || kind === 'leg') { routeState.leg = geometry || null; routeState.legKind = kind; }
+  else routeState.trip = geometry || null;
+  applyRouteState();
+}
+function setTripRouteData(geometry) { routeState.trip = geometry || null; applyRouteState(); }
+function clearRouteData() {
+  routeState = { leg: null, legKind: null, trip: null };
+  lastFitKey = ''; lastOfferRouteKey = '';
+  applyRouteState();
+  ['pickup', 'dest'].forEach(k => { if (rideMarkers[k]) { rideMarkers[k].remove(); rideMarkers[k] = null; } });
+}
+function makeRidePinEl(kind) {
+  const el = document.createElement('div');
+  el.className = 'ride-pin ' + kind;
+  el.innerHTML = kind === 'pickup' ? '<span class="ride-pin-dot"></span>' : '<span class="ride-pin-square"></span>';
+  return el;
+}
+// Marcadores do embarque (ponto verde) e do destino (quadrado escuro), estilo Uber.
+function ensureRideMarkers(fromPt, toPt) {
+  if (mapEngine === 'maplibre' && map) {
+    const put = (key, pt, label) => {
+      if (!pt || pt.lat == null) return;
+      if (!rideMarkers[key]) rideMarkers[key] = new maplibregl.Marker({ element: makeRidePinEl(key), anchor: 'center' })
+        .setLngLat([pt.lng, pt.lat]).setPopup(new maplibregl.Popup({ offset: 16 }).setText(label)).addTo(map);
+      else rideMarkers[key].setLngLat([pt.lng, pt.lat]);
+    };
+    put('pickup', fromPt, 'Embarque');
+    put('dest', toPt, 'Destino');
+  } else if (mapEngine === 'leaflet' && map && window.L) {
+    const put = (key, pt, label, color) => {
+      if (!pt || pt.lat == null) return;
+      if (rideMarkers[key]) map.removeLayer(rideMarkers[key]);
+      rideMarkers[key] = L.circleMarker([pt.lat, pt.lng], { radius: 8, color: '#fff', weight: 3, fillColor: color, fillOpacity: 1 }).addTo(map).bindPopup(label);
+    };
+    put('pickup', fromPt, 'Embarque', '#16a34a');
+    put('dest', toPt, 'Destino', '#111827');
+  }
+}
+function fitRouteOnce(key, geometries) {
+  if (!key || key === lastFitKey) return;
+  const coords = [];
+  (geometries || []).forEach(g => { if (g && g.coordinates) coords.push(...g.coordinates); });
+  if (coords.length < 2) return;
+  lastFitKey = key;
+  const lngs = coords.map(c => c[0]), lats = coords.map(c => c[1]);
+  const bounds = [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]];
+  try {
+    if (mapEngine === 'maplibre' && map && map.fitBounds) map.fitBounds(bounds, { padding: { top: 90, bottom: 240, left: 50, right: 50 }, duration: 900, pitch: mapIs3D ? MAP_PITCH_3D : 0, maxZoom: 16 });
+    else if (mapEngine === 'leaflet' && map && map.fitBounds) map.fitBounds([[bounds[0][1], bounds[0][0]], [bounds[1][1], bounds[1][0]]], { padding: [50, 50] });
+  } catch {}
+}
+// Desenha as rotas da corrida ao vivo: tracejada até o embarque (motorista a
+// caminho) + sólida embarque->destino; em viagem, sólida restante.
+function drawLiveRoutes(live) {
+  if (!live || !live.ride) return;
+  const r = live.ride;
+  if (live.tripGeometry) routeState.trip = live.tripGeometry;
+  if (live.leg === 'pickup' && live.routeGeometry) { routeState.leg = live.routeGeometry; routeState.legKind = 'pickup'; }
+  else if (live.leg === 'destination' && live.routeGeometry) { routeState.trip = live.routeGeometry; routeState.leg = null; routeState.legKind = null; }
+  else if (['completed', 'cancelled'].includes(r.status)) { clearRouteData(); return; }
+  applyRouteState();
+  ensureRideMarkers({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
+  fitRouteOnce('live:' + r.id + ':' + (live.leg || r.status), [routeState.leg, routeState.trip]);
+}
+// Prévia da oferta no mapa do motorista: tracejada embarque -> destino.
+async function drawOfferRoute(offer) {
+  if (!offer || offer.fromLat == null || offer.toLat == null) return;
+  const key = 'offer:' + offer.id;
+  if (key === lastOfferRouteKey) return;
+  lastOfferRouteKey = key;
+  ensureRideMarkers({ lat: offer.fromLat, lng: offer.fromLng }, { lat: offer.toLat, lng: offer.toLng });
+  try {
+    const r = await api(`/api/route?fromLat=${offer.fromLat}&fromLng=${offer.fromLng}&toLat=${offer.toLat}&toLng=${offer.toLng}`);
+    if (lastOfferRouteKey !== key) return; // oferta mudou no meio do caminho
+    routeState.leg = r.geometry || { type: 'LineString', coordinates: [[offer.fromLng, offer.fromLat], [offer.toLng, offer.toLat]] };
+    routeState.legKind = 'offer';
+    routeState.trip = null;
+    applyRouteState();
+    fitRouteOnce(key, [routeState.leg]);
+  } catch {
+    routeState.leg = { type: 'LineString', coordinates: [[offer.fromLng, offer.fromLat], [offer.toLng, offer.toLat]] };
+    routeState.legKind = 'offer';
+    applyRouteState();
+  }
 }
 function initMap() {
   if (!window.maplibregl) { initLeafletFallback(); return; } // CDN indisponível: volta ao 2D.
@@ -114,7 +307,7 @@ function initMap() {
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
   map.on('load', () => { mapReady = true; ensureMapLayers(map); });
-  map.on('style.load', () => { mapReady = true; ensureMapLayers(map); if (routeInfo && routeInfo.geometry) setRouteData(routeInfo.geometry); });
+  map.on('style.load', () => { mapReady = true; ensureMapLayers(map); });
   map.on('dragstart', () => { if (followCar && rideId) { followCar = false; updateFollowBtn(); } });
   map.on('click', e => {
     const { lat, lng } = e.lngLat;
@@ -122,15 +315,11 @@ function initMap() {
     else setTo(lat, lng, 'Ponto no mapa');
   });
 }
-function setRouteData(geometry) {
-  if (!map || !mapReady || !map.getSource || !map.getSource('via-route')) return;
-  map.getSource('via-route').setData({ type: 'Feature', geometry, properties: {} });
-}
 function setFrom(lat, lng, label) {
   from = { lat, lng, label };
   $('from-label').textContent = label;
   if (fromMarker) fromMarker.remove();
-  fromMarker = new maplibregl.Marker({ element: makePinEl('pin-from', '●'), anchor: 'bottom' })
+  fromMarker = new maplibregl.Marker({ element: makeRidePinEl('pickup'), anchor: 'center' })
     .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Origem: ' + label)).addTo(map);
   if (gpsMarker) gpsMarker.remove();
   gpsMarker = new maplibregl.Marker({ element: makePinEl('gps-dot', ''), anchor: 'center' }).setLngLat([lng, lat]).addTo(map);
@@ -140,7 +329,7 @@ function setFrom(lat, lng, label) {
 function setTo(lat, lng, label) {
   to = { lat, lng, label };
   if (toMarker) toMarker.remove();
-  toMarker = new maplibregl.Marker({ element: makePinEl('pin-to', '●'), anchor: 'bottom' })
+  toMarker = new maplibregl.Marker({ element: makeRidePinEl('dest'), anchor: 'center' })
     .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Destino: ' + label)).addTo(map);
   drawRoute();
 }
@@ -150,7 +339,9 @@ async function drawRoute() {
     const r = await api('/api/quote', 'POST', { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, stops });
     quoteInfo = r; routeInfo = r;
     if (r.geometry) {
-      setRouteData(r.geometry);
+      routeState.leg = null; routeState.legKind = null;
+      setTripRouteData(r.geometry);
+      ensureRideMarkers(from, to);
       const coords = r.geometry.coordinates;
       const lngs = coords.map(c => c[0]), lats = coords.map(c => c[1]);
       const b = bearingBetween(coords[0][1], coords[0][0], coords[coords.length - 1][1], coords[coords.length - 1][0]);
@@ -161,7 +352,7 @@ async function drawRoute() {
 // Liga/desliga o 3D e aponta o mapa para o norte — botões no canto do mapa.
 function toggleMap3D() {
   mapIs3D = !mapIs3D;
-  const btn = $('map-3d-btn'); if (btn) btn.textContent = mapIs3D ? '🗺️ 3D' : '🗺️ 2D';
+  const btn = $('map-3d-btn'); if (btn) btn.innerHTML = icon('map') + '<span>' + (mapIs3D ? '3D' : '2D') + '</span>';
   if (map && map.easeTo) map.easeTo({ pitch: mapIs3D ? MAP_PITCH_3D : 0, duration: 700 });
   toast(mapIs3D ? 'Mapa 3D ativado.' : 'Mapa 2D (de cima).');
 }
@@ -192,6 +383,7 @@ function initLeafletFallback() {
       else setTo(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
     });
     mapReady = true;
+    applyRouteState();
     const btn = $('map-3d-btn'); if (btn) btn.style.display = 'none';
     toast('Mapa 3D indisponível no momento — usando mapa 2D.');
   };
@@ -214,13 +406,15 @@ function initLeafletFallback() {
   drawRoute = async function () {
     if (!from || !to) return;
     try {
-      const r = await api(`/api/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`);
-      routeInfo = r;
-      if (routeLine) map.removeLayer(routeLine);
-      if (r.geometry) routeLine = L.geoJSON(r.geometry, { style: { color: '#16a34a', weight: 5 } }).addTo(map);
+      const r = await api(`/api/quote`, 'POST', { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, stops });
+      quoteInfo = r; routeInfo = r;
+      routeState.leg = null; routeState.legKind = null;
+      setTripRouteData(r.geometry);
+      ensureRideMarkers(from, to);
+      fitRouteOnce('quote:' + from.lat + ',' + to.lat, [r.geometry]);
     } catch {}
   };
-  clearDest = function () { to = null; if (toMarker) map.removeLayer(toMarker); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); };
+  clearDest = function () { to = null; if (toMarker) map.removeLayer(toMarker); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); };
 }
 function useGPS() {
   if (!navigator.geolocation) return toast('GPS não disponível neste aparelho.');
@@ -230,7 +424,7 @@ function useGPS() {
     catch { setFrom(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`); }
   }, () => toast('Permita o GPS para usar sua localização.'));
 }
-function clearDest() { to = null; if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); if (map && map.getSource && map.getSource('via-route')) map.getSource('via-route').setData({ type: 'FeatureCollection', features: [] }); }
+function clearDest() { to = null; if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
 
 // Busca de endereço (Nominatim) com sugestões ao digitar.
 let destTimer = null;
@@ -333,8 +527,8 @@ async function loadPaxHistory() {
   try {
     const rides = await api(`/api/passengers/${passenger.id}/rides`);
     const scheduled = rides.filter(r => r.status === 'scheduled' || (r.scheduledFor && ['requesting', 'searching'].includes(r.status)));
-    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">🕒 #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${r.fromLabel} → ${r.toLabel}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
-    $('pax-history').innerHTML = rides.map(r => `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">🎒 Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
+    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">Corrida #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${r.fromLabel} → ${r.toLabel}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
+    $('pax-history').innerHTML = rides.map(r => `<div class="card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
   } catch {}
 }
 async function showReceipt(id) {
@@ -393,7 +587,7 @@ async function shareRideWhatsApp() {
   } catch (e) { toast(e.message); }
 }
 function renderStops() {
-  $('stop-list').innerHTML = stops.map((st, i) => `<span class="pill pend">📍 Parada ${i + 1}: ${st.label} <a href="#" onclick="removeStop(${i});return false">✕</a></span>`).join(' ');
+  $('stop-list').innerHTML = stops.map((st, i) => `<span class="pill pend">Parada ${i + 1}: ${st.label} <a href="#" onclick="removeStop(${i});return false" aria-label="Remover parada">×</a></span>`).join(' ');
 }
 function removeStop(i) { stops.splice(i, 1); renderStops(); drawRoute(); }
 async function addStopFromInput() {
@@ -439,14 +633,14 @@ async function showCategories() {
   const q = quoteInfo || { distanceKm: routeInfo.distanceKm, durationMin: routeInfo.durationMin, surge: { multiplier: 100, active: false }, categories: null };
   const km = q.distanceKm;
   const surgeNote = q.surge && q.surge.active
-    ? `<div class="card surge-note">⚡ <b>Preço dinâmico ${(q.surge.multiplier / 100).toFixed(2).replace('.', ',')}x</b> — muita gente pedindo e poucos motoristas agora (${q.surge.demand} pedidos / ${q.surge.supply} online). O preço já inclui o dinâmico.</div>` : '';
+    ? `<div class="card surge-note">" + icon('bolt') + " <b>Preço dinâmico ${(q.surge.multiplier / 100).toFixed(2).replace('.', ',')}x</b> — muita gente pedindo e poucos motoristas agora (${q.surge.demand} pedidos / ${q.surge.supply} online). O preço já inclui o dinâmico.</div>` : '';
   const cats = q.categories || overview.categories.filter(c => c.active).map(c => ({ ...c, fareCents: Math.round((overview.settings.baseCents + overview.settings.perKmCents * km) * c.multiplier / 100) }));
   const st = (overview && overview.settings) || {};
   const baseCents = st.baseCents ?? 500, perKmCents = st.perKmCents ?? 200, minFareCents = st.minFareCents || 0;
   const couponCode = ($('coupon-input') ? $('coupon-input').value.trim().toUpperCase() : '');
   const coupon = couponCode && overview && overview.coupons ? overview.coupons.find(x => x.active && x.code.toUpperCase() === couponCode) : null;
   $('category-list').innerHTML = surgeNote + cats.map(c => {
-    const ico = c.name === 'Moto' ? '🏍️' : c.name === 'SUV' ? '🚙' : c.name === 'Conforto' ? '✨🚗' : '🚗';
+    const ico = icon(c.name === 'Moto' ? 'moto' : 'car', 'cat-svg');
     const mult = (c.multiplier || 100) / 100;
     const basePart = Math.round(baseCents * mult);
     const kmPart = Math.round(perKmCents * km * mult);
@@ -458,12 +652,16 @@ async function showCategories() {
     const breakdown = `<div class="price-breakdown">
       <div class="pb-row"><span>Tarifa base${mult !== 1 ? ' (' + c.name + ' ' + mult.toFixed(2).replace('.', ',') + 'x)' : ''}</span><span>${BRL(basePart)}</span></div>
       <div class="pb-row"><span>Distância ${km.toFixed(1).replace('.', ',')} km</span><span>${BRL(kmPart)}</span></div>
-      ${surgePart ? `<div class="pb-row"><span>⚡ Preço dinâmico</span><span>+${BRL(surgePart)}</span></div>` : ''}
+      ${surgePart ? `<div class="pb-row"><span>Preço dinâmico</span><span>+${BRL(surgePart)}</span></div>` : ''}
       ${minAdj ? `<div class="pb-row"><span>Tarifa mínima</span><span>+${BRL(minAdj)}</span></div>` : ''}
       ${couponCode ? `<div class="pb-row"><span>Cupom ${couponCode}${coupon ? '' : ' (confere ao pedir)'}</span><span>${discount ? '−' + BRL(discount) : '—'}</span></div>` : ''}
       <div class="pb-row total"><span>Total</span><span>${BRL(total)}</span></div></div>`;
-    return `<div class="card"><div class="cat-ico">${ico}</div><b>${c.name}</b> — ${c.description}<br><span class="cat-price">${BRL(total)}</span> • ${km.toFixed(1)} km • ~${q.durationMin} min${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}${breakdown}
-      <button class="btn black" onclick="requestRide(${c.id})">Escolher ${c.name}</button></div>`;
+    return `<div class="cat-row">
+      <div class="cat-ico">${ico}</div>
+      <div class="cat-main"><div class="cat-name">${c.name} <span class="cat-eta">~${q.durationMin} min</span></div>
+      <div class="cat-desc">${c.description} • ${km.toFixed(1).replace('.', ',')} km${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}</div>${breakdown}</div>
+      <div class="cat-side"><div class="cat-price">${BRL(total)}</div>
+      <button class="btn black cat-btn" onclick="requestRide(${c.id})">Pedir</button></div></div>`;
   }).join('');
   $('category-picker').classList.remove('hidden');
 }
@@ -489,7 +687,7 @@ async function cancelRide() {
   try {
     const r = await api(`/api/rides/${rideId}/cancel`, 'POST', { by: 'passageiro' });
     $('pax-status').innerHTML = '<p class="mut">Corrida cancelada.' + (r.cancelFeeCents ? ' Taxa cobrada: ' + BRL(r.cancelFeeCents) + '.' : ' Sem taxa.') + '</p>';
-    $('pax-live').innerHTML = ''; setRideId(null); hideCarMarker();
+    $('pax-live').innerHTML = ''; $('pax-live').classList.remove('map-overlay', 'pax-overlay'); document.body.classList.remove('has-live-overlay'); setRideId(null); hideCarMarker(); clearRouteData();
   } catch (e) { toast(e.message); }
 }
 async function acceptOffer(offerId) {
@@ -499,8 +697,8 @@ function renderPassengerRide(data) {
   const { ride, offers, messages } = data;
   const box = $('pax-status');
   const counters = offers.filter(o => o.kind === 'counteroffer' && o.status === 'pending');
-  let html = timelineHtml(ride) + `<div class="card">Corrida #${ride.id} • <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km • ${ride.payment}${ride.surgeMultiplier > 100 ? ' • ⚡ dinâmico ' + (ride.surgeMultiplier / 100).toFixed(2).replace('.', ',') + 'x' : ''}</div>`;
-  if (counters.length) html += counters.map(o => `<div class="card">💰 Contraproposta de <b>${o.driverName}</b> (${o.carModel} • ${o.plate}): <b>${BRL(o.fareCents)}</b><br><button class="btn green" onclick="acceptOffer(${o.id})">Aceitar ${BRL(o.fareCents)}</button></div>`).join('');
+  let html = timelineHtml(ride) + `<div class="card">Corrida #${ride.id} • <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km • ${ride.payment}${ride.surgeMultiplier > 100 ? ' • dinâmico ' + (ride.surgeMultiplier / 100).toFixed(2).replace('.', ',') + 'x' : ''}</div>`;
+  if (counters.length) html += counters.map(o => `<div class="card">Contraproposta de <b>${o.driverName}</b> (${o.carModel} • ${o.plate}): <b>${BRL(o.fareCents)}</b><br><button class="btn green" onclick="acceptOffer(${o.id})">Aceitar ${BRL(o.fareCents)}</button></div>`).join('');
   if (ride.driverId && ['accepted', 'arrived', 'in_progress'].includes(ride.status)) {
     const d = overview.drivers.find(x => x.id === ride.driverId);
     html += `<div class="card">Motorista: <b>${d ? d.name : ''}</b> • ${d ? d.carModel + ' • ' + d.plate : ''}<br>Destino: ${ride.toLabel}</div>`;
@@ -509,10 +707,10 @@ function renderPassengerRide(data) {
     renderChat(messages, $('chat-box'), 'passenger');
   }
   if (ride.status === 'completed') {
-    html += `<div class="card">✅ Viagem concluída! Avalie o motorista:<br>
+    html += `<div class="card">Viagem concluída! Avalie o motorista:<br>
       <div class="rate-tags">${['Pontual', 'Educado', 'Carro limpo', 'Direção segura', 'Ar-condicionado'].map(t => `<label><input type="checkbox" class="rate-tag" value="${t}"> ${t}</label>`).join('')}</div>
       <input id="rate-comment" placeholder="Comentário (opcional)">
-      <div class="row">${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s}★</button>`).join('')}</div></div>`;
+      <div class="row">${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s} de 5</button>`).join('')}</div></div>`;
     $('pax-chat').classList.add('hidden'); $('pax-live').innerHTML = ''; hideCarMarker();
   }
   if (ride.status === 'cancelled') html += '<p class="mut">Corrida cancelada.</p>';
@@ -563,11 +761,11 @@ function applyDriver() {
     return;
   }
   $('drv-auth').classList.add('hidden'); $('drv-main').classList.remove('hidden');
-  $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status + (driver.identityVerified ? ' • ✅ identidade verificada' : '');
+  $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status + (driver.identityVerified ? ' • identidade verificada' : '');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
   $('online-btn').textContent = driver.online ? 'Você está online — ficar offline' : 'Ficar online';
   if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
-  if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${driver.status}${driver.identityVerified ? ' • ✅ identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
+  if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${driver.status}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
   if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${driver.vehicleType || 'carro'}`;
   fillDriverSettingsUI(); renderDriverDocs();
   loadEarnings(); loadDrvNotif(); loadDrvSupport();
@@ -579,10 +777,20 @@ async function loadEarnings() {
   try {
     const e = await api(`/api/drivers/${driver.id}/earnings`);
     lastEarnings = e;
-    $('drv-earnings').innerHTML = `Hoje: <b>${BRL(e.day)}</b> • Semana: <b>${BRL(e.week)}</b> • Mês: <b>${BRL(e.month)}</b><br>Avaliação: <b>${e.avgRating}★</b> (${e.ratingsCount}) • Aceitação: <b>${e.acceptanceRate ?? 100}%</b>${e.cancellationRate != null ? ` • Cancelamento: <b>${e.cancellationRate}%</b>` : ''} • Online hoje: <b>${e.onlineSecondsToday >= 3600 ? e.onlineHoursToday + 'h' : Math.round((e.onlineSecondsToday || 0) / 60) + ' min'}</b><br>Meta do dia: <b>${BRL(e.goalCents || 20000)}</b> — ${e.goalProgressPct || 0}%<div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
+    $('drv-earnings').innerHTML = `
+      <div class="earn-hero"><div class="earn-label">Ganhos de hoje</div>
+      <div class="earn-value">${BRL(e.day)}</div>
+      <div class="earn-sub">Semana ${BRL(e.week)} • Mês ${BRL(e.month)}</div></div>
+      <div class="stat-grid earn-grid">
+        <div class="stat-card"><div class="stat-label">Avaliação</div><div class="stat-value">${e.avgRating}</div><div class="stat-sub">${e.ratingsCount} avaliações</div></div>
+        <div class="stat-card"><div class="stat-label">Aceitação</div><div class="stat-value">${e.acceptanceRate ?? 100}%</div><div class="stat-sub">cancelamento ${e.cancellationRate ?? 0}%</div></div>
+        <div class="stat-card"><div class="stat-label">Online hoje</div><div class="stat-value">${e.onlineSecondsToday >= 3600 ? e.onlineHoursToday + 'h' : Math.round((e.onlineSecondsToday || 0) / 60) + ' min'}</div><div class="stat-sub">tempo disponível</div></div>
+        <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value">${e.goalProgressPct || 0}%</div><div class="stat-sub">de ${BRL(e.goalCents || 20000)}</div></div>
+      </div>
+      <div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
     renderDriverEarningsExtra(e);
     if ($('drv-goal') && e.goalCents) $('drv-goal').value = Math.round(e.goalCents / 100);
-    $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
   } catch {}
 }
 async function loadDrvNotif() {
@@ -617,19 +825,70 @@ async function recharge() {
     driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d)); applyDriver(); toast('Recarga de R$ 50 registrada (Pix).');
   } catch (e) { toast(e.message); }
 }
+let offerCountdownTimer = null;
 function renderDriverOffers(offers) {
   const box = $('drv-offers');
-  if (!offers.length) { box.innerHTML = '<p class="mut">Nenhuma oferta no momento.</p>'; return; }
+  // A oferta flutua SOBRE o mapa (bottom sheet estilo Uber Driver),
+  // nunca como card embaixo do mapa.
+  box.classList.toggle('map-overlay', offers.length > 0);
+  document.body.classList.toggle('has-offer', offers.length > 0);
+  if (!offers.length) { box.innerHTML = emptyState('inbox', 'Nenhuma oferta no momento. Fique online para receber corridas.'); return; }
   box.innerHTML = offers.map(o => {
-    const left = Math.max(0, 30 - Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 1000));
-    const pct = Math.round(left / 30 * 100);
-    return `<div class="card offer"><b>Corrida #${o.rideId}</b> — ${BRL(o.fareCents)} • ${o.distanceKm.toFixed(1)} km • ~${o.durationMin} min • ${o.payment}<br>
-      ${o.fromLabel} → ${o.toLabel}<br>
-      <div class="countbar"><div style="width:${pct}%"></div></div><span class="mut">${left}s para responder</span><br>
-      <button class="btn green" onclick="acceptOffer(${o.id})">Aceitar ${BRL(o.fareCents)}</button>
-      <input id="counter-${o.id}" type="number" placeholder="Contraproposta R$">
-      <button class="btn" onclick="counterOffer(${o.rideId},${o.id})">Contrapropor</button></div>`;
+    const timeoutSec = (overview && overview.settings && overview.settings.offerTimeoutSec) || 30;
+    const deadline = new Date(o.createdAt).getTime() + timeoutSec * 1000;
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const pct = Math.max(0, Math.min(100, left / timeoutSec * 100));
+    const ring = 2 * Math.PI * 26;
+    return `<div class="offer-card" data-deadline="${deadline}" data-timeout="${timeoutSec}">
+      <div class="offer-head">
+        <div><div class="offer-label">Nova corrida${o.categoryName ? ' • ' + o.categoryName : ''}</div>
+        <div class="offer-fare">${BRL(o.fareCents)}</div>
+        <div class="offer-pax">${o.passengerName || 'Passageiro'}${o.passengerRating ? ' • ' + o.passengerRating + ' (' + o.passengerRatingsCount + ' avaliações)' : ''}</div></div>
+        <div class="offer-ring" aria-label="${left} segundos para responder">
+          <svg viewBox="0 0 64 64"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" cx="32" cy="32" r="26" stroke-dasharray="${ring}" stroke-dashoffset="${ring * (1 - pct / 100)}"/></svg>
+          <span class="offer-count-num">${left}</span>
+        </div>
+      </div>
+      <div class="offer-pickup">${icon('nav')}<span>${o.pickupMin != null ? '<b>' + o.pickupMin + ' min</b> até o passageiro' + (o.pickupKm != null ? ' • ' + String(o.pickupKm).replace('.', ',') + ' km' : '') : 'Rota até o embarque no mapa'}</span></div>
+      <div class="offer-route">
+        <div class="offer-leg"><span class="leg-dot pickup"></span><span>${o.fromLabel}</span></div>
+        <div class="offer-leg"><span class="leg-dot dest"></span><span>${o.toLabel}</span></div>
+      </div>
+      <div class="offer-chips">
+        <span class="chip-stat">${icon('map')} Viagem ${o.distanceKm.toFixed(1).replace('.', ',')} km</span>
+        <span class="chip-stat">${icon('clock')} ~${o.durationMin} min</span>
+        <span class="chip-stat">${icon('cash')} ${o.payment}</span>
+      </div>
+      <div class="offer-actions">
+        <button class="btn offer-decline" onclick="declineOffer(${o.id})">Recusar</button>
+        <button class="btn green offer-accept" onclick="acceptOffer(${o.id})">Aceitar</button>
+      </div>
+      <div class="row offer-counter">
+        <input id="counter-${o.id}" type="number" inputmode="decimal" placeholder="Contraproposta R$">
+        <button class="btn ghost" onclick="counterOffer(${o.rideId},${o.id})">Contrapropor</button>
+      </div></div>`;
   }).join('');
+  // Contagem viva de 1 em 1 segundo (anel + número), sem esperar o polling.
+  if (offerCountdownTimer) clearInterval(offerCountdownTimer);
+  offerCountdownTimer = setInterval(() => {
+    document.querySelectorAll('.offer-card[data-deadline]').forEach(card => {
+      const timeoutSec = +card.dataset.timeout || 30;
+      const left = Math.max(0, Math.ceil((+card.dataset.deadline - Date.now()) / 1000));
+      const num = card.querySelector('.offer-count-num');
+      const fg = card.querySelector('.ring-fg');
+      if (num) num.textContent = left;
+      if (fg) { const ring = 2 * Math.PI * 26; fg.style.strokeDashoffset = ring * (1 - Math.max(0, left / timeoutSec)); }
+      card.classList.toggle('offer-urgent', left <= 8);
+    });
+  }, 500);
+}
+async function declineOffer(offerId) {
+  try {
+    await api(`/api/offers/${offerId}/reject`, 'POST');
+    toast('Corrida recusada.');
+    if (routeState.legKind === 'offer') clearRouteData();
+    poll();
+  } catch (e) { toast(e.message); }
 }
 async function counterOffer(rideId_, offerId) {
   const v = parseFloat($('counter-' + offerId).value);
@@ -686,7 +945,7 @@ async function refreshAdmin() {
     if (!editingSettings) $('admin-cats').innerHTML = overview.categories.map(c => `<div class="card"><b>${c.name}</b> — ${c.description || ''}<div class="row"><label class="grow">Multiplicador (%)<input id="cat-mult-${c.id}" type="number" value="${c.multiplier}"></label><label class="check"><input id="cat-active-${c.id}" type="checkbox" ${c.active ? 'checked' : ''}> Ativa</label><button class="btn green" onclick="saveCategory(${c.id})">Salvar</button></div></div>`).join('');
     $('admin-coupons').innerHTML = (overview.coupons || []).map(c => `<div class="card"><b>${c.code}</b> — ${c.kind === 'percent' ? c.value + '%' : BRL(c.value)} • ${c.active ? 'ativo' : 'inativo'} • usado ${c.used}x ${c.active ? `<button class="btn red" onclick="deactivateCoupon(${c.id})">Desativar</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum cupom.</p>';
     renderAdminDrivers(); renderAdminPassengers(); renderAdminRides();
-    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '➕' : t.kind === 'refund' ? '↩️' : t.kind === 'commission' ? '🏦' : '➖'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
     $('admin-log').innerHTML = (overview.adminLog || []).map(l => `<div class="card">${l.action} — ${l.details}<br><span class="mut">${l.createdAt}</span></div>`).join('') || '<p class="mut">Sem ações registradas.</p>';
     loadAdminReports(); loadAdminSupport();
     renderAdminMap();
@@ -802,21 +1061,33 @@ async function poll() {
       if ([...ids].some(id => !lastOfferIds.has(id))) playOfferSound();
       lastOfferIds = ids;
       renderDriverOffers(offers);
+      const hasActiveRide = !!(overview && overview.rides && overview.rides.some(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status)));
+      if (offers.length && !hasActiveRide) drawOfferRoute(offers[0]);
+      else if (!offers.length && routeState.legKind === 'offer') clearRouteData();
       // Corrida ativa do motorista: a última aceita/em andamento dele.
       await refreshOverview(); updateDriverDemand();
       const active = overview.rides.find(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status));
       if (active) {
         setRideId(active.id);
         $('drv-active').classList.remove('hidden');
-        $('drv-ride-status').textContent = active.status;
+        $('drv-active').classList.add('map-overlay', 'active-overlay');
+        document.body.classList.add('has-active-ride');
+        $('drv-ride-status').outerHTML = statusPill(active.status).replace('class="pill','id="drv-ride-status" class="pill');
         $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${active.fromLabel} → ${active.toLabel}${active.thirdPartyName ? '<br>Passageiro real: ' + active.thirdPartyName + ' • ' + (active.thirdPartyPhone || '') : ''}`;
+        const navTarget = active.status === 'in_progress' ? { lat: active.toLat, lng: active.toLng } : { lat: active.fromLat, lng: active.fromLng };
         $('drv-nav').href = driverSettings.navigation === 'waze'
-          ? `https://waze.com/ul?ll=${active.fromLat},${active.fromLng}&navigate=yes`
-          : `https://www.google.com/maps/dir/?api=1&destination=${active.fromLat},${active.fromLng}`;
+          ? `https://waze.com/ul?ll=${navTarget.lat},${navTarget.lng}&navigate=yes`
+          : `https://www.google.com/maps/dir/?api=1&destination=${navTarget.lat},${navTarget.lng}`;
+        $('drv-nav').innerHTML = icon('nav') + '<span>' + (active.status === 'in_progress' ? 'Navegar até o destino' : 'Navegar até o passageiro') + '</span>';
         $('drv-chat-wrap').classList.remove('hidden');
         const data = await api(`/api/rides/${active.id}`);
         renderChat(data.messages, $('chat-box-drv'), 'driver');
-      } else $('drv-active').classList.add('hidden');
+      } else {
+        $('drv-active').classList.add('hidden');
+        $('drv-active').classList.remove('map-overlay', 'active-overlay');
+        document.body.classList.remove('has-active-ride');
+        if (routeState.legKind === 'pickup') clearRouteData();
+      }
       if (driver.online && !gpsWatchId) startGpsWatch();
     }
     if (role === 'passenger' && passenger && rideId) {
@@ -884,7 +1155,7 @@ function ensureCarMarker(lat, lng, heading) {
   return carAnim;
 }
 function hideCarMarker() { if (carAnim) { if (carAnim.raf) cancelAnimationFrame(carAnim.raf); carAnim.marker.remove(); carAnim = null; } }
-function updateFollowBtn() { const b = $('map-follow-btn'); if (b) { b.classList.toggle('active', followCar); b.textContent = followCar ? '🎯 Seguindo' : '🎯 Seguir'; } }
+function updateFollowBtn() { const b = $('map-follow-btn'); if (b) { b.classList.toggle('active', followCar); b.innerHTML = icon('target') + '<span>' + (followCar ? 'Seguindo' : 'Seguir') + '</span>'; } }
 function toggleFollowCar() {
   followCar = !followCar; updateFollowBtn();
   toast(followCar ? 'Câmera seguindo o carro.' : 'Câmera livre — arraste o mapa à vontade.');
@@ -915,28 +1186,34 @@ function timelineHtml(ride) {
   else if (ride.status === 'arrived') idx = 2;
   else if (ride.status === 'in_progress') idx = 3;
   else if (ride.status === 'completed') idx = 4;
-  else if (ride.status === 'cancelled') return '<div class="card">❌ Corrida cancelada</div>';
+  else if (ride.status === 'cancelled') return '<div class="card">Corrida cancelada</div>';
   return '<div class="timeline">' + labels.map((l, i) =>
-    `<div class="tl-step ${i < idx ? 'done' : i === idx ? 'active' : ''}"><span class="tl-dot">${i < idx ? '✓' : i + 1}</span><span>${l}</span></div>`).join('<div class="tl-line"></div>') + '</div>';
+    `<div class="tl-step ${i < idx ? 'done' : i === idx ? 'active' : ''}"><span class="tl-dot">${i < idx ? icon('check','tl-check') : i + 1}</span><span>${l}</span></div>`).join('<div class="tl-line"></div>') + '</div>';
 }
 function renderLive(live) {
   lastLive = live;
   const d = live.driver;
+  drawLiveRoutes(live); // linha tracejada + rota da viagem, mesmo sem GPS do carro
   if (d && d.lat != null && mapEngine === 'maplibre') {
     const holder = ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
     if (holder) animateHolderTo(holder, d.lat, d.lng, live.heading || d.heading || 0);
-    if (live.routeGeometry) setRouteData(live.routeGeometry);
     if (['enroute', 'arriving', 'arrived', 'in_progress'].includes(live.ride.state)) followCamera(d.lat, d.lng, live.heading);
   }
   const etaBig = live.etaMin == null ? '' :
-    live.ride.state === 'arriving' ? '<div class="eta-big">🚗 Chegando agora</div>' :
-    live.ride.state === 'arrived' ? '<div class="eta-big">📍 Motorista chegou</div>' :
-    live.ride.state === 'in_progress' ? `<div class="eta-big">🏁 Chegada às ${fmtClock(live.arrivalAt)} <span>• faltam ${live.etaMin} min</span></div>` :
-    `<div class="eta-big">🚗 Motorista a ${live.etaMin} min <span>• ${fmtDist(live.distanceM)}</span></div>`;
-  const driverCard = d ? `<div class="card driver-live-card"><div class="avatar">${(d.name || '?').slice(0, 1).toUpperCase()}</div><div class="grow"><b>${d.name}</b> ${d.rating ? '• ' + d.rating + '★ (' + d.ratingsCount + ')' : ''}<br>${d.carModel} • <b>${d.plate}</b>${live.target ? '<br><span class="mut">' + (live.target.kind === 'pickup' ? 'Indo para o embarque' : live.target.kind === 'stop' ? 'Indo para a parada' : 'Indo para o destino') + ': ' + (live.target.label || '') + '</span>' : ''}</div></div>` : '';
+    live.ride.state === 'arriving' ? '<div class="eta-big">Chegando agora</div>' :
+    live.ride.state === 'arrived' ? '<div class="eta-big">Motorista chegou</div>' :
+    live.ride.state === 'in_progress' ? `<div class="eta-big">Chegada às ${fmtClock(live.arrivalAt)} <span>• faltam ${live.etaMin} min</span></div>` :
+    `<div class="eta-big">Motorista a ${live.etaMin} min <span>• ${fmtDist(live.distanceM)}</span></div>`;
+  const driverCard = d ? `<div class="card driver-live-card"><div class="avatar">${(d.name || '?').slice(0, 1).toUpperCase()}</div><div class="grow"><b>${d.name}</b> ${d.rating ? '• ' + d.rating + ' (' + d.ratingsCount + ')' : ''}<br>${d.carModel} <span class="plate-badge">${d.plate}</span>${live.target ? '<br><span class="mut">' + (live.target.kind === 'pickup' ? 'Indo para o embarque' : live.target.kind === 'stop' ? 'Indo para a parada' : 'Indo para o destino') + ': ' + (live.target.label || '') + '</span>' : ''}</div></div>` : '';
   const progress = live.ride.state === 'in_progress' ? `<div class="progress"><div style="width:${live.progressPct || 0}%"></div></div><p class="mut">${live.progressPct || 0}% do caminho • faltam ${fmtDist(live.distanceM)}</p>` : '';
   if (role === 'passenger') {
-    $('pax-live').innerHTML = (etaBig || driverCard) ? `<div class="card live-card">${etaBig}${driverCard}${progress}</div>` : '';
+    const searching = live.ride.state === 'searching'
+      ? `<div class="searching-card"><div class="searching-pulse"></div><div><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p></div></div>` : '';
+    const html = searching || ((etaBig || driverCard) ? `<div class="card live-card">${etaBig}${driverCard}${progress}</div>` : '');
+    $('pax-live').innerHTML = html;
+    $('pax-live').classList.toggle('map-overlay', !!html);
+    $('pax-live').classList.toggle('pax-overlay', !!html);
+    document.body.classList.toggle('has-live-overlay', !!html);
   }
   if (role === 'driver' && $('drv-live-eta')) {
     $('drv-live-eta').innerHTML = etaBig ? `<div class="card live-card">${etaBig}${progress}</div>` : '';
@@ -1126,7 +1403,7 @@ async function loadWallet() {
     if ($('wallet-balance')) $('wallet-balance').textContent = BRL(balance);
     const txs = w.transactions || w.history || w.movements || [];
     if ($('wallet-history')) $('wallet-history').innerHTML = txs.map(t =>
-      `<div class="card">${t.kind === 'recharge' ? '➕' : '➖'} ${BRL(Math.abs(t.amountCents ?? t.amount ?? 0))} — ${t.label || t.kind || 'Movimentação'}${t.createdAt ? `<br><span class="mut">${new Date(t.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
+      `<div class="card">${t.kind === 'recharge' ? '+' : '−'} ${BRL(Math.abs(t.amountCents ?? t.amount ?? 0))} — ${t.label || t.kind || 'Movimentação'}${t.createdAt ? `<br><span class="mut">${new Date(t.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
     ).join('') || '<p class="mut">Sem movimentações.</p>';
   } catch {}
   renderWalletCoupons();
@@ -1164,13 +1441,13 @@ async function loadRecents() {
       const lat = x.lat ?? x.toLat, lng = x.lng ?? x.toLng;
       const click = (lat != null && lng != null)
         ? `onclick="useFavorite(${lat},${lng},'${String(label).replace(/'/g, '')}')"` : '';
-      return `<button class="recent-row" ${click}><span>🕘</span><span class="grow">${label}</span><span aria-hidden="true">→</span></button>`;
+      return `<button class="recent-row" ${click}><span class="recent-ico">" + icon('clock') + "</span><span class="grow">${label}</span><span aria-hidden="true">→</span></button>`;
     }).join('') || '<p class="mut">Seus destinos recentes aparecem aqui.</p>';
   } catch {}
 }
 function renderTrustedContacts() {
   const box = $('trusted-list'); if (!box) return;
-  box.innerHTML = trustedContacts.map(c => `<div class="card">👤 <b>${c.name}</b> • ${c.phone}</div>`).join('')
+  box.innerHTML = trustedContacts.map(c => `<div class="card"><b>${c.name}</b> • ${c.phone}</div>`).join('')
     || '<p class="mut">Nenhum contato de confiança.</p>';
 }
 async function addTrustedContact() {
@@ -1232,8 +1509,8 @@ function barChartHtml(items, fmt) {
 function missionHtml(m) {
   if (!m || !(m.target > 0)) return '<p class="mut">Nenhuma missão ativa no momento.</p>';
   const pct = Math.min(100, Math.round((m.progress || 0) / m.target * 100));
-  return `🎯 Faça <b>${m.target} corridas</b> e ganhe <b>${BRL(m.bonusCents || 0)}</b> de bônus.<br>
-    Progresso: <b>${m.progress || 0}/${m.target}</b> (${pct}%)${m.claimed ? ' • ✅ bônus já recebido' : ''}
+  return `Faça <b>${m.target} corridas</b> e ganhe <b>${BRL(m.bonusCents || 0)}</b> de bônus.<br>
+    Progresso: <b>${m.progress || 0}/${m.target}</b> (${pct}%)${m.claimed ? ' • bônus já recebido' : ''}
     <div class="progress"><div style="width:${pct}%"></div></div>`;
 }
 function renderDriverEarningsExtra(e) {
@@ -1258,7 +1535,7 @@ function renderDriverEarningsExtra(e) {
   if ($('drv-withdrawals')) {
     const ws = e.withdrawals || [];
     $('drv-withdrawals').innerHTML = ws.map(w =>
-      `<div class="card">💸 ${BRL(w.amountCents ?? w.amount ?? 0)} — ${w.status || 'solicitado'}${w.pixKey ? ' • Pix ' + w.pixKey : ''}${w.createdAt ? `<br><span class="mut">${new Date(w.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
+      `<div class="card">Saque de ${BRL(w.amountCents ?? w.amount ?? 0)} — ${w.status || 'solicitado'}${w.pixKey ? ' • Pix ' + w.pixKey : ''}${w.createdAt ? `<br><span class="mut">${new Date(w.createdAt).toLocaleString('pt-BR')}</span>` : ''}</div>`
     ).join('') || '<p class="mut">Nenhum saque ainda.</p>';
   }
 }
@@ -1267,7 +1544,7 @@ function renderDriverPromos() {
   const m = lastEarnings && (lastEarnings.missions || lastEarnings.mission);
   const coupons = (overview && overview.coupons || []).filter(c => c.active);
   box.innerHTML = missionHtml(m)
-    + (coupons.length ? '<br>🎟️ Cupons ativos para passageiros: ' + coupons.map(c => '<b>' + c.code + '</b>').join(', ') : '');
+    + (coupons.length ? '<br>Cupons ativos para passageiros: ' + coupons.map(c => '<b>' + c.code + '</b>').join(', ') : '');
 }
 async function withdrawEarnings() {
   if (!driver) return toast('Entre primeiro.');
@@ -1343,10 +1620,10 @@ function renderDriverDocs() {
   const box = $('drv-docs-warning'); if (!box) return;
   const warns = [];
   [['CNH', dates.cnh], ['CRLV', dates.crlv]].forEach(([name, d]) => {
-    if (!d) { warns.push(`<div class="doc-warn">⚠️ Informe a validade da ${name} para o app avisar antes de vencer.</div>`); return; }
+    if (!d) { warns.push(`<div class="doc-warn">Informe a validade da ${name} para o app avisar antes de vencer.</div>`); return; }
     const days = Math.ceil((new Date(d).getTime() - Date.now()) / 86400000);
-    if (days < 0) warns.push(`<div class="doc-warn expired">🚨 ${name} vencida há ${-days} dia(s)! Renove para continuar dirigindo.</div>`);
-    else if (days <= 30) warns.push(`<div class="doc-warn">⚠️ ${name} vence em ${days} dia(s) (${new Date(d).toLocaleDateString('pt-BR')}).</div>`);
+    if (days < 0) warns.push(`<div class="doc-warn expired">${name} vencida há ${-days} dia(s)! Renove para continuar dirigindo.</div>`);
+    else if (days <= 30) warns.push(`<div class="doc-warn">${name} vence em ${days} dia(s) (${new Date(d).toLocaleDateString('pt-BR')}).</div>`);
   });
   box.innerHTML = warns.join('');
 }
@@ -1414,7 +1691,7 @@ function renderAdminDrivers() {
   const q = ($('admin-drivers-search') ? $('admin-drivers-search').value : '').toLowerCase();
   const list = overview.drivers.filter(d => !q ||
     [d.name, d.plate, d.phone, d.email, d.carModel].join(' ').toLowerCase().includes(q));
-  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '✅ identidade' : '⚠️ identidade não verificada'} ${d.flagged ? '🚩 suspeito' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '🟢 online' : 'offline'} • Indicação: ${d.referralCode || '—'}<br>
+  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
       ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
       <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
       <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
@@ -1425,7 +1702,7 @@ function renderAdminPassengers() {
   const q = ($('admin-passengers-search') ? $('admin-passengers-search').value : '').toLowerCase();
   const list = overview.passengers.filter(p => !q ||
     [p.name, p.phone, p.cpf, p.email].join(' ').toLowerCase().includes(q));
-  $('admin-passengers').innerHTML = list.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'} ${p.flagged ? '🚩 suspeito' : ''}<br>${p.phone} • CPF ${p.cpf} • Indicação: ${p.referralCode || '—'}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button class="btn" onclick="flagPassenger(${p.id},${!p.flagged})">${p.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
+  $('admin-passengers').innerHTML = list.map(p => `<div class="card"><b>${p.name}</b> ${p.blocked ? '<span class="pill bad">bloqueado</span>' : '<span class="pill ok">ativo</span>'} ${p.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${p.phone} • CPF ${p.cpf} • Indicação: ${p.referralCode || '—'}<br><button class="btn ${p.blocked ? 'green' : 'red'}" onclick="adminBlock(${p.id},${!p.blocked})">${p.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button class="btn" onclick="flagPassenger(${p.id},${!p.flagged})">${p.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
     || '<p class="mut">Nenhum passageiro encontrado.</p>';
 }
 function renderAdminRides() {
@@ -1443,7 +1720,7 @@ function renderAdminRides() {
           ${onlineDrivers.map(d => `<option value="${d.id}">${d.name} • ${d.carModel} • ${d.plate}</option>`).join('') || '<option value="">Nenhum motorista online</option>'}
         </select>
         <button class="btn green" onclick="dispatchManual(${r.id})">Despachar manualmente</button></div>` : '';
-    return `<div class="card">#${r.id} — ${r.status} • ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br>${r.fromLabel} → ${r.toLabel}<br>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? '↩️ estornada ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
+    return `<div class="card admin-ride-card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br><div class="ride-route-line">${r.fromLabel} → ${r.toLabel}</div>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? 'Estornada: ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
   }).join('') || '<p class="mut">Nenhuma corrida encontrada.</p>';
 }
 async function dispatchManual(rideId_) {
@@ -1526,14 +1803,14 @@ function connectSSE(sseRole, id) {
     if (type === 'offer') {
       playOfferSound(); // respeita som/vibração das configurações do motorista
       showBrowserNotification('Nova corrida no Via!', text || 'Você recebeu uma oferta de corrida em Boituva.');
-      toast(text || '📣 Nova oferta de corrida!');
+      toast(text || 'Nova oferta de corrida!');
     } else if (type === 'broadcast' || type === 'notification') {
-      toast('🔔 ' + (text || 'Nova notificação'));
+      toast(text || 'Nova notificação');
       showBrowserNotification('Via', text || 'Nova notificação');
       if (appMode === 'passenger') loadPaxNotif();
       if (appMode === 'driver') loadDrvNotif();
     } else if (type === 'chat') {
-      toast('💬 Nova mensagem no chat da corrida');
+      toast('Nova mensagem no chat da corrida');
     } else if (type === 'ride' && text) {
       toast(text);
     }
@@ -1567,7 +1844,7 @@ async function requestNotifications() {
 }
 function updateNotifStatus() {
   const txt = !('Notification' in window) ? 'Notificações não suportadas neste navegador.'
-    : Notification.permission === 'granted' ? '🔔 Notificações ativadas neste aparelho.'
+    : Notification.permission === 'granted' ? 'Notificações ativadas neste aparelho.'
     : Notification.permission === 'denied' ? 'Notificações bloqueadas — libere nas configurações do navegador.'
     : 'Ative para ser avisado de ofertas e corridas mesmo com a tela apagada.';
   if ($('pax-notif-status')) $('pax-notif-status').textContent = txt;

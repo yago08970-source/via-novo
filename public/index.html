@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Via — Corridas em Boituva</title>
 <link rel="manifest" id="manifest-link" href="/manifest.webmanifest">
+<meta name="theme-color" id="theme-color-meta" content="#0b1f14">
 <script>
 // Apps separados: /passageiro, /motorista, /admin — manifest, titulo e tema de cada um
 // (o backend tambem injeta; isto cobre servir o index direto).
@@ -27,9 +28,8 @@
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" id="theme-color-meta" content="#0b1f14">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=6">
+<link rel="stylesheet" href="/styles.css?v=7">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -37,18 +37,18 @@
 <!-- ============ TELA DE ENTRADA ============ -->
 <div id="entry-screen" role="dialog" aria-label="Escolher como usar o Via">
   <div class="entry-inner">
-    <div class="entry-logo" aria-hidden="true">🚗</div>
+    <div class="entry-logo" aria-hidden="true"><svg class="ic entry-logo-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></div>
     <h1 class="entry-brand">Via</h1>
     <p class="entry-city">Corridas em <b>Boituva</b> • SP</p>
     <p class="entry-sub">Como você quer usar o Via hoje?</p>
     <a class="entry-choice passenger" href="/passageiro">
-      <span class="entry-ico" aria-hidden="true">🧑</span>
+      <span class="entry-ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg></span>
       <span class="entry-choice-text"><b>Via Passageiro</b><small>Pedir corrida, acompanhar ao vivo e pagar</small></span>
       <span class="entry-last hidden" id="entry-last-passenger">último usado</span>
       <span class="entry-arrow" aria-hidden="true">→</span>
     </a>
     <a class="entry-choice driver" href="/motorista">
-      <span class="entry-ico" aria-hidden="true">🧑‍✈️</span>
+      <span class="entry-ico" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></span>
       <span class="entry-choice-text"><b>Via Motorista</b><small>Ficar online, receber ofertas e ganhar</small></span>
       <span class="entry-last hidden" id="entry-last-driver">último usado</span>
       <span class="entry-arrow" aria-hidden="true">→</span>
@@ -58,20 +58,20 @@
 </div>
 
 <header class="top" id="app-topbar">
-  <div class="brand"><span class="logo">🚗</span><span><b id="brand-name">Via</b> <span class="mut" id="mode-label">Boituva/SP</span></span></div>
-  <button class="top-switch" onclick="showEntry()">⇄ Trocar modo</button>
+  <div class="brand"><span class="logo"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></span><span><b id="brand-name">Via</b> <span class="mut" id="mode-label">Boituva/SP</span></span></div>
+  <button class="top-switch" onclick="showEntry()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/></svg><span>Trocar modo</span></button>
 </header>
 
 <main id="app-main">
   <div class="map-wrap" id="map-wrap">
     <div id="map"></div>
     <div class="map-controls">
-      <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D">🗺️ 3D</button>
-      <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte">🧭 Norte</button>
-      <button id="map-follow-btn" class="map-ctl active" onclick="toggleFollowCar()" title="Câmera segue o carro durante a corrida">🎯 Seguir</button>
-      <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos">🔥 Demanda</button>
+      <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>3D</span></button>
+      <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg><span>Norte</span></button>
+      <button id="map-follow-btn" class="map-ctl active" onclick="toggleFollowCar()" title="Câmera segue o carro durante a corrida"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg><span>Seguir</span></button>
+      <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5.5 4.6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4 2.5-5.5.4 1.2 1.2 2.2 2.5 2.7C11 7.6 11.4 5.2 12 3z"/></svg><span>Demanda</span></button>
     </div>
-    <div id="offline-banner" class="offline-banner hidden">📴 Sem conexão — o mapa e a corrida voltam quando a internet voltar.</div>
+    <div id="offline-banner" class="offline-banner hidden"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/><path d="M3 3l18 18"/></svg><span>Sem conexão — o mapa e a corrida voltam quando a internet voltar.</div>
     <div class="map-badge"><span class="dot"></span> Boituva • SP — toque no mapa para marcar um ponto</div>
   </div>
 
@@ -79,16 +79,16 @@
   <section id="pax-auth-screen" class="auth-screen hidden" aria-label="Entrar como passageiro">
     <button class="auth-back" onclick="showEntry()">← Trocar modo</button>
     <div class="auth-card">
-      <div class="auth-logo" aria-hidden="true">🚗</div>
+      <div class="auth-logo" aria-hidden="true"><svg class="ic auth-logo-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></div>
       <h2>Bem-vindo ao Via</h2>
       <p class="mut">Entre ou crie sua conta para pedir corridas em Boituva.</p>
       <details id="pax-auth-box" open>
         <summary><b>Minha conta</b> <span class="mut" id="pax-auth-who">— não logado</span></summary>
         <div id="pax-auth">
           <h3>Entrar / Cadastrar</h3>
-          <div class="row"><input id="pax-name" placeholder="Seu nome"><input id="pax-cpf" placeholder="CPF"></div>
-          <div class="row"><input id="pax-phone" placeholder="Telefone (WhatsApp)"><input id="pax-email" placeholder="E-mail"></div>
-          <div class="row"><input id="pax-pass" type="password" placeholder="Senha"><input id="pax-referral" placeholder="Código de indicação (opcional)"></div>
+          <div class="row"><label class="grow">Nome<input id="pax-name" placeholder="Seu nome" autocomplete="name"></label><label class="grow">CPF<input id="pax-cpf" placeholder="000.000.000-00" inputmode="numeric"></label></div>
+          <div class="row"><label class="grow">Telefone (WhatsApp)<input id="pax-phone" placeholder="(15) 99999-9999" inputmode="tel" autocomplete="tel"></label><label class="grow">E-mail<input id="pax-email" placeholder="voce@email.com" inputmode="email" autocomplete="email"></label></div>
+          <div class="row"><label class="grow">Senha<input id="pax-pass" type="password" placeholder="Sua senha" autocomplete="current-password"></label><label class="grow">Código de indicação (opcional)<input id="pax-referral" placeholder="Ex.: VIA12345"></label></div>
           <div class="row"><button class="btn green" onclick="registerPassenger()">Cadastrar</button><button class="btn black" onclick="loginPassenger()">Entrar</button></div>
           <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotPassenger(event)">Gerar código de recuperação</a></p>
           <div class="row"><input id="pax-forgot-id" placeholder="E-mail ou telefone"><input id="pax-reset-code" placeholder="Código (6 dígitos)" maxlength="6"><input id="pax-reset-pass" type="password" placeholder="Nova senha"></div>
@@ -106,43 +106,43 @@
     <div class="subpane" data-ppane="ride">
       <h2>Para onde vamos?</h2>
       <div class="searchbar">
-        <div class="srow"><span class="sico">🟢</span><div style="flex:1;min-width:0"><div class="slabel">Origem</div><div class="svalue" id="from-label">— toque no mapa ou use o GPS</div></div>
-          <button class="btn ghost" onclick="useGPS()">📍 GPS</button></div>
-        <div class="srow"><span class="sico">🔴</span><div style="flex:1;min-width:0"><div class="slabel">Destino</div>
+        <div class="srow"><span class="sico"><span class="leg-dot pickup"></span></span><div style="flex:1;min-width:0"><div class="slabel">Origem</div><div class="svalue" id="from-label">— toque no mapa ou use o GPS</div></div>
+          <button class="btn ghost" onclick="useGPS()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg><span>GPS</span></button></div>
+        <div class="srow"><span class="sico"><span class="leg-dot dest"></span></span><div style="flex:1;min-width:0"><div class="slabel">Destino</div>
           <input id="dest-input" placeholder="Digite o endereço em Boituva..." autocomplete="off"></div>
-          <button class="btn ghost" onclick="clearDest()">✕</button></div>
+          <button class="btn ghost" onclick="clearDest()" aria-label="Limpar destino">×</button></div>
       </div>
       <div id="dest-suggest" class="suggest"></div>
 
-      <h3 class="mini-title">⭐ Favoritos</h3>
+      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Favoritos</h3>
       <div class="row" id="fav-list" style="margin:4px 0 2px"></div>
       <details>
-        <summary>⭐ Salvar endereço favorito</summary>
+        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Salvar endereço favorito</summary>
         <div class="row"><input id="fav-label" placeholder="Favorito: Casa, Trabalho..."><input id="fav-address" placeholder="Endereço do favorito"></div>
-        <button class="btn" onclick="addFavorite()">＋ Salvar favorito</button>
+        <button class="btn" onclick="addFavorite()">+ Salvar favorito</button>
       </details>
 
-      <h3 class="mini-title">🕘 Recentes</h3>
+      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Recentes</h3>
       <div id="pax-recents"><p class="mut">Seus destinos recentes aparecem aqui.</p></div>
 
       <details>
-        <summary>📍 Adicionar parada no caminho</summary>
-        <div class="row"><input id="stop-input" placeholder="Endereço da parada em Boituva..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">＋ Parada</button></div>
+        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg> Adicionar parada no caminho</summary>
+        <div class="row"><input id="stop-input" placeholder="Endereço da parada em Boituva..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">+ Parada</button></div>
         <div id="stop-suggest" class="suggest"></div>
         <div id="stop-list" class="row"></div>
       </details>
 
-      <h3 class="mini-title">💳 Pagamento</h3>
+      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1.3" fill="currentColor" stroke="none"/></svg> Pagamento</h3>
       <div class="row">
         <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option><option value="wallet">Saldo Via (carteira)</option></select>
         <input id="coupon-input" placeholder="Cupom de desconto (opcional)">
       </div>
       <div class="row">
         <input id="sched-datetime" type="datetime-local" title="Agendar para depois (opcional)">
-        <button class="btn" onclick="scheduleRide()">🕒 Agendar</button>
+        <button class="btn" onclick="scheduleRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Agendar</button>
       </div>
       <details>
-        <summary>👥 Corrida para outra pessoa</summary>
+        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Corrida para outra pessoa</summary>
         <div class="row"><input id="third-name" placeholder="Nome de quem vai viajar"><input id="third-phone" placeholder="Telefone dela"></div>
       </details>
       <button class="btn black big" onclick="showCategories()">Ver preços e pedir →</button>
@@ -156,21 +156,21 @@
       <div id="pax-status"></div>
       <div id="pax-code" class="code hidden">Código de embarque<br><b id="pax-code-num"></b><br><span class="mut">Passe este código ao motorista para a viagem começar.</span></div>
 
-      <h3 class="mini-title">🛡️ Segurança e compartilhar</h3>
+      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/><path d="m9 12 2 2 4-4"/></svg> Segurança e compartilhar</h3>
       <div class="row">
-        <button class="btn" onclick="shareRide()">🔗 Compartilhar viagem</button>
-        <button class="btn green" onclick="shareRideWhatsApp()">💬 Enviar no WhatsApp</button>
-        <button id="install-btn" class="btn hidden" onclick="installApp()">📲 Instalar o Via</button>
+        <button class="btn" onclick="shareRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg> Compartilhar viagem</button>
+        <button class="btn green" onclick="shareRideWhatsApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg> Enviar no WhatsApp</button>
+        <button id="install-btn" class="btn hidden" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
         <span class="mut" id="share-out"></span>
       </div>
       <div class="row">
-        <a class="btn red" href="tel:190">🚨 190 Polícia</a>
-        <a class="btn red" href="tel:192">🚨 192 SAMU</a>
-        <button class="btn" onclick="showPaxTab('account')">👥 Contatos de confiança</button>
+        <a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a>
+        <a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a>
+        <button class="btn" onclick="showPaxTab('account')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Contatos de confiança</button>
       </div>
 
       <details id="split-box">
-        <summary>➗ Dividir a tarifa</summary>
+        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 19M8.5 16.5 20 5"/></svg> Dividir a tarifa</summary>
         <p class="mut">Divida o valor da corrida atual com outra pessoa pelo telefone dela.</p>
         <div class="row"><input id="split-phone" placeholder="Telefone de quem vai dividir"><button class="btn" onclick="splitRide()">Dividir</button></div>
         <p class="mut" id="split-out"></p>
@@ -180,7 +180,7 @@
         <h3>Chat com o motorista <span class="mut">(sem mostrar telefone)</span></h3>
         <div id="chat-box" class="chat"></div>
         <div class="row"><input id="chat-input" placeholder="Escreva..."><button class="btn green" onclick="sendChat('passenger')">Enviar</button></div>
-        <div class="row"><a class="btn red" href="tel:190">🚨 190 Polícia</a><a class="btn red" href="tel:192">🚨 192 SAMU</a></div>
+        <div class="row"><a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a><a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a></div>
       </div>
 
       <h3>Motoristas próximos</h3>
@@ -190,16 +190,16 @@
     <!-- Atividade -->
     <div class="subpane hidden" data-ppane="history">
       <h2>Atividade</h2>
-      <h3>🕒 Agendadas</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Agendadas</h3>
       <div id="pax-scheduled"><p class="mut">Nenhuma corrida agendada.</p></div>
-      <h3>🧾 Histórico e recibos</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21V3z"/><path d="M9 8h6M9 12h6"/></svg> Histórico e recibos</h3>
       <div id="pax-history"><p class="mut">Nenhuma corrida ainda.</p></div>
       <details>
-        <summary>🎒 Esqueci um item na corrida</summary>
+        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1.2 12.2a1.8 1.8 0 0 1-1.8 1.8H8a1.8 1.8 0 0 1-1.8-1.8L5 8z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg> Esqueci um item na corrida</summary>
         <div class="row"><input id="lost-ride" type="number" placeholder="Nº da corrida"><input id="lost-text" placeholder="O que você esqueceu?"></div>
         <button class="btn" onclick="reportLostItem()">Avisar item perdido</button>
       </details>
-      <h3>🔔 Notificações</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Notificações</h3>
       <div id="pax-notif"><p class="mut">Nenhuma notificação.</p></div>
     </div>
 
@@ -211,17 +211,17 @@
         <div class="wallet-balance" id="wallet-balance">R$ 0,00</div>
         <div class="row">
           <input id="wallet-amount" type="number" min="1" step="1" placeholder="Recarregar R$ (ex.: 30)">
-          <button class="btn green" onclick="rechargePassengerWallet()">＋ Recarregar (Pix)</button>
+          <button class="btn green" onclick="rechargePassengerWallet()">+ Recarregar (Pix)</button>
         </div>
         <p class="mut wallet-note">A recarga é registrada na sua carteira; pague o Pix do dono do Via e o saldo entra para as próximas corridas.</p>
       </div>
       <h3>Extrato</h3>
       <div id="wallet-history"><p class="mut">Sem movimentações.</p></div>
-      <h3>🎟️ Cupons disponíveis</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5V8z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Cupons disponíveis</h3>
       <div id="wallet-coupons"><p class="mut">Nenhum cupom no momento.</p></div>
-      <h3>💳 Pagamentos</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1.3" fill="currentColor" stroke="none"/></svg> Pagamentos</h3>
       <p class="mut">Você pode pagar por Pix, dinheiro, cartão ou saldo Via — escolha na tela Início antes de pedir. Recibos ficam em Atividade.</p>
-      <h3>🎁 Indique e ganhe</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="17" height="4"/><path d="M5.5 12v9h13v-9M12 8v13M12 8s-4.5.2-4.5-2.4C7.5 3.4 12 4 12 8zM12 8s4.5.2 4.5-2.4C16.5 3.4 12 4 12 8z"/></svg> Indique e ganhe</h3>
       <div class="card">Seu código de indicação: <b id="wallet-refcode">—</b><br>
       <span class="mut">Indique e ganhe R$ 5 em cupom; quem usa também ganha.</span><br>
       <button class="btn" onclick="shareReferral()">Compartilhar código</button></div>
@@ -236,28 +236,28 @@
         <span class="mut">Código de indicação: <b id="pax-refcode">—</b></span></div>
       </div>
 
-      <h3>⭐ Favoritos</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Favoritos</h3>
       <div id="fav-list-account" class="row"><p class="mut">Nenhum favorito ainda.</p></div>
       <button class="btn" onclick="showPaxTab('ride')">Gerenciar favoritos no Início</button>
 
-      <h3>👥 Contatos de confiança</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Contatos de confiança</h3>
       <p class="mut">Quem deve saber das suas viagens. Compartilhe o link da corrida com eles na tela Início.</p>
       <div id="trusted-list"><p class="mut">Nenhum contato de confiança.</p></div>
       <div class="row"><input id="trusted-name" placeholder="Nome do contato"><input id="trusted-phone" placeholder="Telefone (WhatsApp)"></div>
-      <button class="btn" onclick="addTrustedContact()">＋ Adicionar contato</button>
+      <button class="btn" onclick="addTrustedContact()">+ Adicionar contato</button>
 
-      <h3>🛡️ Segurança</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/><path d="m9 12 2 2 4-4"/></svg> Segurança</h3>
       <div class="row">
-        <button class="btn" onclick="shareRide()">🔗 Compartilhar viagem atual</button>
-        <button class="btn green" onclick="shareRideWhatsApp()">💬 WhatsApp</button>
+        <button class="btn" onclick="shareRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg> Compartilhar viagem atual</button>
+        <button class="btn green" onclick="shareRideWhatsApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg> WhatsApp</button>
       </div>
       <p class="mut">O código de embarque aparece na tela Início quando o motorista aceita — só passe o código ao entrar no carro.</p>
-      <div class="row"><a class="btn red" href="tel:190">🚨 190 Polícia</a><a class="btn red" href="tel:192">🚨 192 SAMU</a></div>
+      <div class="row"><a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a><a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a></div>
 
-      <h3>⚙️ Configurações</h3>
+      <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</h3>
       <div class="row">
-        <button class="btn" onclick="requestNotifications()">🔔 Ativar notificações</button>
-        <button class="btn" onclick="installApp()">📲 Instalar o Via</button>
+        <button class="btn" onclick="requestNotifications()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Ativar notificações</button>
+        <button class="btn" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
       </div>
       <p class="mut" id="pax-notif-status"></p>
 
@@ -270,10 +270,10 @@
       <div class="row"><input id="pax-support-text" placeholder="Escreva sua mensagem..."><button class="btn" onclick="sendSupport('passenger')">Enviar</button></div>
 
       <div class="row" style="margin-top:18px">
-        <button class="btn" onclick="showPaxTab('help')">❓ Ajuda, privacidade e termos</button>
+        <button class="btn" onclick="showPaxTab('help')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.5V14"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> Ajuda, privacidade e termos</button>
       </div>
       <div class="row">
-        <button class="btn" onclick="showEntry()">⇄ Trocar modo</button>
+        <button class="btn" onclick="showEntry()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/></svg><span>Trocar modo</span></button>
         <button class="btn red" onclick="logoutPassenger()">Sair da conta</button>
       </div>
       <p class="mut" style="margin-top:16px"><a href="#" onclick="deleteMyAccount(event)">Excluir minha conta</a> — apaga seus dados pessoais (LGPD).</p>
@@ -297,7 +297,7 @@
     <div id="drv-auth" class="auth-screen-inner">
       <button class="auth-back" onclick="showEntry()">← Trocar modo</button>
       <div class="auth-card dark">
-        <div class="auth-logo" aria-hidden="true">🧑‍✈️</div>
+        <div class="auth-logo" aria-hidden="true"><svg class="ic auth-logo-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></div>
         <h2>Via Motorista</h2>
         <p class="mut">Dirija em Boituva com o Via. Cadastre-se, seja aprovado pelo admin e fique online para receber corridas.</p>
         <div id="drv-login">
@@ -310,10 +310,10 @@
           <p class="mut">Esqueceu a senha? <a href="#" onclick="forgotDriver(event)">Gerar código de recuperação</a> <span id="drv-recovery-out"></span></p>
         </div>
         <div id="drv-register" class="hidden">
-          <div class="row"><input id="d-name" placeholder="Nome completo"><input id="d-phone" placeholder="Telefone"></div>
-          <div class="row"><input id="d-email" placeholder="E-mail"><input id="d-pass" type="password" placeholder="Senha"></div>
-          <div class="row"><input id="d-cpf" placeholder="CPF"><input id="d-cnh" placeholder="CNH"></div>
-          <div class="row"><input id="d-car" placeholder="Carro (ex.: HB20 branco)"><input id="d-plate" placeholder="Placa"></div>
+          <div class="row"><label class="grow">Nome completo<input id="d-name" placeholder="Seu nome" autocomplete="name"></label><label class="grow">Telefone<input id="d-phone" placeholder="(15) 99999-9999" inputmode="tel"></label></div>
+          <div class="row"><label class="grow">E-mail<input id="d-email" placeholder="voce@email.com" inputmode="email"></label><label class="grow">Senha<input id="d-pass" type="password" placeholder="Sua senha"></label></div>
+          <div class="row"><label class="grow">CPF<input id="d-cpf" placeholder="000.000.000-00" inputmode="numeric"></label><label class="grow">CNH<input id="d-cnh" placeholder="Número da CNH" inputmode="numeric"></label></div>
+          <div class="row"><label class="grow">Veículo<input id="d-car" placeholder="Ex.: HB20 branco"></label><label class="grow">Placa<input id="d-plate" placeholder="ABC1D23"></label></div>
           <div class="row"><select id="d-vehicle"><option value="carro">Carro</option><option value="moto">Moto</option></select><input id="d-referral" placeholder="Código de indicação (opcional)"></div>
           <p class="mut">Documentos (foto): CRLV e foto do carro — opcionais no cadastro rápido.</p>
           <button class="btn green big" onclick="registerDriver()">Cadastrar como motorista</button>
@@ -331,10 +331,10 @@
           <button id="online-btn" class="btn green big online-big" onclick="toggleOnline()">Ficar online</button>
         </div>
         <div class="stat-grid drv-home-stats">
-          <div class="stat-card"><div class="stat-label">Demanda agora</div><div class="stat-value" id="drv-demand">—</div><div class="stat-sub">toque em 🔥 Demanda no mapa</div></div>
+          <div class="stat-card"><div class="stat-label">Demanda agora</div><div class="stat-value" id="drv-demand">—</div><div class="stat-sub">toque em Demanda no mapa</div></div>
           <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value" id="drv-goal-mini">—</div><div class="stat-sub" id="drv-goal-mini-sub">defina em Ganhos</div></div>
         </div>
-        <button class="btn" onclick="recharge()">＋ Recarregar R$ 50 (Pix)</button>
+        <button class="btn" onclick="recharge()">+ Recarregar R$ 50 (Pix)</button>
         <p class="mut">Online = você recebe ofertas. GPS atualiza a cada ~2 s. Sem crédito suficiente você não consegue aceitar corrida.</p>
 
         <h3>Ofertas de corrida</h3>
@@ -344,17 +344,17 @@
           <h3>Corrida ativa <span id="drv-ride-status" class="pill"></span></h3>
           <div id="drv-ride-info"></div>
           <div id="drv-live-eta"></div>
-          <div class="row"><a id="drv-nav" class="btn" href="#" target="_blank">🧭 Navegar até o passageiro</a></div>
-          <div class="row"><button class="btn" onclick="arrivedRide()">📍 Cheguei no embarque</button></div>
+          <div class="row"><a id="drv-nav" class="btn" href="#" target="_blank"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg> Navegar até o passageiro</a></div>
+          <div class="row"><button class="btn" onclick="arrivedRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg> Cheguei no embarque</button></div>
           <div class="row"><input id="board-code" placeholder="Código de embarque (4 dígitos)" maxlength="4"><button class="btn black" onclick="startRide()">Iniciar viagem</button></div>
-          <div class="row"><button class="btn green" onclick="completeRide()">✅ Concluir viagem</button></div>
+          <div class="row"><button class="btn green" onclick="completeRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 5 5L19.5 7"/></svg> Concluir viagem</button></div>
           <div class="row"><input id="drv-cancel-reason" placeholder="Motivo do cancelamento"><button class="btn red" onclick="cancelRideDriver()">Cancelar corrida</button></div>
           <div id="drv-chat-wrap" class="hidden">
             <h3>Chat com o passageiro</h3>
             <div id="chat-box-drv" class="chat"></div>
             <div class="row"><input id="chat-input-drv" placeholder="Escreva..."><button class="btn green" onclick="sendChat('driver')">Enviar</button></div>
           </div>
-          <div class="row"><a class="btn red" href="tel:190">🚨 190</a><a class="btn red" href="tel:192">🚨 192</a></div>
+          <div class="row"><a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190</a><a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192</a></div>
         </div>
       </div>
 
@@ -362,18 +362,18 @@
       <div class="subpane hidden" data-dpane="earnings">
         <h2>Meus ganhos</h2>
         <div id="drv-earnings" class="card">Carregando ganhos...</div>
-        <h3>📊 Ganhos por dia</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Ganhos por dia</h3>
         <div id="drv-earnings-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
-        <h3>🏆 Missão</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 5H4.5a3.5 3.5 0 0 0 3.7 3.5M16 5h3.5a3.5 3.5 0 0 1-3.7 3.5M12 13v4M8.5 21h7M12 17l-1.8 4h3.6L12 17z"/></svg> Missão</h3>
         <div id="drv-mission" class="card"><p class="mut">Nenhuma missão ativa.</p></div>
         <h3>Meta do dia</h3>
         <div class="row"><input id="drv-goal" type="number" placeholder="Meta em R$ (ex.: 200)"><button class="btn" onclick="setDriverGoal()">Salvar meta</button></div>
         <h3>Carteira e crédito</h3>
         <div class="row">
-          <button class="btn green" onclick="recharge()">＋ Recarregar R$ 50 (Pix)</button>
+          <button class="btn green" onclick="recharge()">+ Recarregar R$ 50 (Pix)</button>
         </div>
         <details>
-          <summary>💸 Sacar ganhos</summary>
+          <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/></svg> Sacar ganhos</summary>
           <div class="row"><input id="withdraw-amount" type="number" min="1" placeholder="Valor do saque R$"><input id="withdraw-pix" placeholder="Sua chave Pix"></div>
           <button class="btn green" onclick="withdrawEarnings()">Solicitar saque</button>
           <div id="drv-withdrawals"><p class="mut">Nenhum saque ainda.</p></div>
@@ -387,11 +387,11 @@
       <!-- Caixa de entrada -->
       <div class="subpane hidden" data-dpane="support">
         <h2>Caixa de entrada</h2>
-        <h3>🎁 Promoções e missões</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="17" height="4"/><path d="M5.5 12v9h13v-9M12 8v13M12 8s-4.5.2-4.5-2.4C7.5 3.4 12 4 12 8zM12 8s4.5.2 4.5-2.4C16.5 3.4 12 4 12 8z"/></svg> Promoções e missões</h3>
         <div id="drv-promos" class="card"><p class="mut">Nenhuma promoção no momento.</p></div>
-        <h3>🔔 Notificações</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Notificações</h3>
         <div id="drv-notif"><p class="mut">Nenhuma notificação.</p></div>
-        <h3>💬 Suporte (falar com o admin)</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg> Suporte (falar com o admin)</h3>
         <div id="drv-support-box" class="chat"></div>
         <div class="row"><input id="drv-support-text" placeholder="Escreva sua mensagem..."><button class="btn" onclick="sendSupport('driver')">Enviar</button></div>
       </div>
@@ -404,10 +404,10 @@
           <div class="grow" id="drv-profile"><b>Motorista</b></div>
         </div>
 
-        <h3>🚗 Veículo</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg> Veículo</h3>
         <div class="card" id="drv-vehicle"><p class="mut">—</p></div>
 
-        <h3>🪪 Documentos</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 17c.8-1.7 4.2-1.7 6 0M14.5 9.5H18M14.5 13H18"/></svg> Documentos</h3>
         <div id="drv-docs-warning"></div>
         <div class="row">
           <label class="grow">Validade da CNH<input id="doc-cnh-exp" type="date"></label>
@@ -415,7 +415,7 @@
         </div>
         <button class="btn" onclick="saveDriverDocs()">Salvar validades</button>
 
-        <h3>🎯 Modo destino</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg> Modo destino</h3>
         <p class="mut">Receba só corridas indo na direção do seu destino (ex.: voltando para casa).</p>
         <div class="row"><input id="dest-mode-address" placeholder="Destino (ex.: Centro, Boituva)"></div>
         <div class="row">
@@ -424,7 +424,7 @@
         </div>
         <p class="mut" id="dest-mode-status"></p>
 
-        <h3>⚙️ Configurações</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</h3>
         <label class="check"><input id="set-drv-sound" type="checkbox" checked> Som das ofertas</label>
         <label class="check"><input id="set-drv-vibration" type="checkbox" checked> Vibração nas ofertas</label>
         <p class="mut" style="margin-bottom:2px"><b>Categorias que aceito:</b></p>
@@ -439,13 +439,13 @@
         </label>
         <button class="btn green" onclick="saveDriverSettings()">Salvar configurações</button>
         <div class="row" style="margin-top:10px">
-          <button class="btn" onclick="requestNotifications()">🔔 Ativar notificações</button>
-          <button class="btn" onclick="installApp()">📲 Instalar o Via</button>
+          <button class="btn" onclick="requestNotifications()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Ativar notificações</button>
+          <button class="btn" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
         </div>
         <p class="mut" id="drv-notif-status"></p>
 
         <div class="row" style="margin-top:18px">
-          <button class="btn" onclick="showEntry()">⇄ Trocar modo</button>
+          <button class="btn" onclick="showEntry()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/></svg><span>Trocar modo</span></button>
           <button class="btn red" onclick="logoutDriver()">Sair da conta</button>
         </div>
       </div>
@@ -455,18 +455,18 @@
   <!-- ============ ADMIN ============ -->
   <section id="panel-admin" class="admin-layout hidden">
     <aside class="admin-sidebar">
-      <div class="admin-side-brand"><span class="logo">🚗</span><span><b>Via Admin</b><br><small>Boituva/SP</small></span></div>
+      <div class="admin-side-brand"><span class="logo"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg></span><span><b>Via Admin</b><br><small>Boituva/SP</small></span></div>
       <nav class="admin-nav" aria-label="Admin">
-        <button data-atab="overview" class="active">📊 Visão geral</button>
-        <button data-atab="rides">🧾 Corridas</button>
-        <button data-atab="drivers">🚗 Motoristas</button>
-        <button data-atab="passengers">👥 Passageiros</button>
-        <button data-atab="finance">💰 Financeiro</button>
-        <button data-atab="coupons">🎟️ Promoções</button>
-        <button data-atab="complaints">⚠️ Denúncias / Suporte</button>
-        <button data-atab="settings">⚙️ Configurações</button>
+        <button data-atab="overview" class="active"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Visão geral</button>
+        <button data-atab="rides"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21V3z"/><path d="M9 8h6M9 12h6"/></svg> Corridas</button>
+        <button data-atab="drivers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg> Motoristas</button>
+        <button data-atab="passengers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Passageiros</button>
+        <button data-atab="finance"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/></svg> Financeiro</button>
+        <button data-atab="coupons"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5V8z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Promoções</button>
+        <button data-atab="complaints"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> Denúncias / Suporte</button>
+        <button data-atab="settings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</button>
       </nav>
-      <button class="admin-side-switch" onclick="showEntry()">⇄ Trocar modo</button>
+      <button class="admin-side-switch" onclick="showEntry()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/></svg><span>Trocar modo</span></button>
     </aside>
 
     <div class="admin-content">
@@ -529,9 +529,9 @@
       <div class="subpane hidden" data-apane="finance">
         <h2>Financeiro</h2>
         <div class="row">
-          <button class="btn" onclick="exportAdminCSV('rides')">⬇️ Exportar corridas (CSV)</button>
-          <button class="btn" onclick="exportAdminCSV('drivers')">⬇️ Exportar motoristas (CSV)</button>
-          <button class="btn" onclick="exportAdminCSV('finance')">⬇️ Exportar financeiro (CSV)</button>
+          <button class="btn" onclick="exportAdminCSV('rides')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Exportar corridas (CSV)</button>
+          <button class="btn" onclick="exportAdminCSV('drivers')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Exportar motoristas (CSV)</button>
+          <button class="btn" onclick="exportAdminCSV('finance')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Exportar financeiro (CSV)</button>
         </div>
         <h3>Relatórios financeiros</h3>
         <div id="admin-reports"><p class="mut">Sem dados.</p></div>
@@ -548,7 +548,7 @@
 
       <div class="subpane hidden" data-apane="complaints">
         <h2>Denúncias e suporte</h2>
-        <h3>📣 Avisar todo mundo (broadcast)</h3>
+        <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 14-6v14L3 13v-2z"/><path d="M7 13v5a2 2 0 0 0 4 0v-3.6M20 9a4 4 0 0 1 0 6"/></svg> Avisar todo mundo (broadcast)</h3>
         <div class="row">
           <select id="broadcast-audience" aria-label="Audiência">
             <option value="all">Todos</option>
@@ -623,22 +623,22 @@
 
 <!-- Navegação inferior do passageiro -->
 <nav id="pax-bottomnav" class="bottomnav app-bottomnav hidden" aria-label="Passageiro">
-  <button data-ptab="ride" class="active"><span class="ico">🏠</span>Início</button>
-  <button data-ptab="history"><span class="ico">🧾</span>Atividade</button>
-  <button data-ptab="wallet"><span class="ico">👛</span>Carteira</button>
-  <button data-ptab="account"><span class="ico">👤</span>Conta</button>
+  <button data-ptab="ride" class="active"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg></span>Início</button>
+  <button data-ptab="history"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21V3z"/><path d="M9 8h6M9 12h6"/></svg></span>Atividade</button>
+  <button data-ptab="wallet"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1.3" fill="currentColor" stroke="none"/></svg></span>Carteira</button>
+  <button data-ptab="account"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg></span>Conta</button>
 </nav>
 
 <!-- Navegação inferior do motorista (escura) -->
 <nav id="drv-bottomnav" class="bottomnav app-bottomnav dark hidden" aria-label="Motorista">
-  <button data-dtab="offers" class="active"><span class="ico">🏠</span>Início</button>
-  <button data-dtab="earnings"><span class="ico">💰</span>Ganhos</button>
-  <button data-dtab="support"><span class="ico">📥</span>Caixa de entrada</button>
-  <button data-dtab="account"><span class="ico">👤</span>Conta</button>
+  <button data-dtab="offers" class="active"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg></span>Início</button>
+  <button data-dtab="earnings"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/></svg></span>Ganhos</button>
+  <button data-dtab="support"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6l2-8z"/></svg></span>Caixa de entrada</button>
+  <button data-dtab="account"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg></span>Conta</button>
 </nav>
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=6"></script>
+<script src="/app.js?v=7"></script>
 </body>
 </html>

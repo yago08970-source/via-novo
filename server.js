@@ -252,8 +252,11 @@ async function streetRoute(fromLat, fromLng, toLat, toLng) {
     if (!r) throw new Error('sem rota');
     return { source: 'osrm', distanceKm: r.distance / 1000, durationMin: Math.max(1, Math.round(r.duration / 60)), geometry: r.geometry };
   } catch {
+    // Fallback: linha reta entre os pontos — a geometria NUNCA volta null,
+    // senão o mapa fica sem a linha da rota quando o OSRM falha.
     const km = haversineKm(fromLat, fromLng, toLat, toLng) * 1.3;
-    return { source: 'estimativa', distanceKm: km, durationMin: Math.max(1, Math.round(km / 28 * 60)), geometry: null };
+    return { source: 'estimativa', distanceKm: km, durationMin: Math.max(1, Math.round(km / 28 * 60)),
+      geometry: { type: 'LineString', coordinates: [[fromLng, fromLat], [toLng, toLat]] } };
   }
 }
 function fareFor(distanceKm, categoryId) {
@@ -271,7 +274,7 @@ function priceBreakdown(distanceKm, categoryId) {
 }
 // Rota com paradas (origem -> parada(s) -> destino) via OSRM.
 async function streetRouteMulti(points) {
-  if (!points || points.length < 2) return { source:'estimativa', distanceKm:0, durationMin:1, geometry:null };
+  if (!points || points.length < 2) return { source:'estimativa', distanceKm:0, durationMin:1, geometry:{ type:'LineString', coordinates:(points||[]).map(p=>[p.lng,p.lat]) } };
   if (points.length === 2) return streetRoute(points[0].lat, points[0].lng, points[1].lat, points[1].lng);
   try {
     const coords = points.map(pt => pt.lng + ',' + pt.lat).join(';');
@@ -282,7 +285,8 @@ async function streetRouteMulti(points) {
     return { source:'osrm', distanceKm:r.distance/1000, durationMin:Math.max(1,Math.round(r.duration/60)), geometry:r.geometry };
   } catch {
     let km=0; for (let i=1;i<points.length;i++) km += haversineKm(points[i-1].lat,points[i-1].lng,points[i].lat,points[i].lng)*1.3;
-    return { source:'estimativa', distanceKm:km, durationMin:Math.max(1,Math.round(km/28*60)), geometry:null };
+    return { source:'estimativa', distanceKm:km, durationMin:Math.max(1,Math.round(km/28*60)),
+      geometry:{ type:'LineString', coordinates:points.map(p=>[p.lng,p.lat]) } };
   }
 }
 function bearingDeg(aLat,aLng,bLat,bLng){
@@ -304,6 +308,7 @@ function surgeInfo() {
 }
 // ETA ao vivo com cache curto (não martela o OSRM a cada poll de 2-3s).
 const etaCache = new Map();
+const tripGeoCache = new Map(); // geometria embarque->destino por corrida (v6)
 async function etaTo(driver, targetLat, targetLng) {
   if (!driver || driver.lat == null || driver.lng == null) return null;
   const straightKm = haversineKm(driver.lat, driver.lng, targetLat, targetLng);
@@ -311,7 +316,8 @@ async function etaTo(driver, targetLat, targetLng) {
   const hit = etaCache.get(key);
   if (hit && Date.now() - hit.at < 10000) return hit.value;
   let route;
-  if (straightKm < 0.05) route = { source:'perto', distanceKm: straightKm, durationMin: 0, geometry:null };
+  if (straightKm < 0.05) route = { source:'perto', distanceKm: straightKm, durationMin: 0,
+    geometry:{ type:'LineString', coordinates:[[driver.lng, driver.lat],[targetLng, targetLat]] } };
   else route = await streetRoute(driver.lat, driver.lng, targetLat, targetLng);
   const etaMinFloat = route.source === 'perto' ? 0 : Math.max(0, route.distanceKm / 28 * 60 * 0 + (route.durationMin || route.distanceKm / 28 * 60));
   const value = { distanceKm:+route.distanceKm.toFixed(3), distanceM:Math.round(route.distanceKm*1000),
@@ -380,7 +386,7 @@ function checkMission(driverId) {
   } catch { return null; } // já recebeu hoje
   db.prepare('UPDATE drivers SET creditCents=creditCents+? WHERE id=?').run(s.missionBonusCents, driverId);
   db.prepare("INSERT INTO transactions (driverId, kind, amountCents, label, createdAt) VALUES (?, 'mission_bonus', ?, ?, ?)").run(driverId, s.missionBonusCents, `Missão cumprida: ${s.missionRides} corridas hoje`, now());
-  notify('driver', driverId, `🎯 Missão cumprida! Bônus de ${BRL(s.missionBonusCents)} em crédito.`);
+  notify('driver', driverId, `Missão cumprida! Bônus de ${BRL(s.missionBonusCents)} em crédito.`);
   return { bonusCents: s.missionBonusCents, ridesCount: count, period };
 }
 function missionProgress(driverId) {
@@ -484,7 +490,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=6', '/app.js?v=6', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=7', '/app.js?v=7', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v5';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -654,7 +660,20 @@ const server = http.createServer(async (req, res) => {
     const mOffers = pathname.match(/^\/api\/drivers\/(\d+)\/offers$/);
     if (method === 'GET' && mOffers) {
       expireOldOffers();
-      const offers = db.prepare("SELECT o.*, r.fromLabel, r.toLabel, r.distanceKm, r.durationMin, r.payment, r.status AS rideStatus FROM offers o JOIN rides r ON r.id=o.rideId WHERE o.driverId=? AND o.status='pending' ORDER BY o.id DESC").all(+mOffers[1]);
+      const drvRow = db.prepare('SELECT lat, lng FROM drivers WHERE id=?').get(+mOffers[1]);
+      const offers = db.prepare(`SELECT o.*, r.fromLabel, r.toLabel, r.fromLat, r.fromLng, r.toLat, r.toLng, r.distanceKm, r.durationMin, r.payment, r.status AS rideStatus,
+        p.name AS passengerName, c.name AS categoryName
+        FROM offers o JOIN rides r ON r.id=o.rideId
+        LEFT JOIN passengers p ON p.id=r.passengerId
+        LEFT JOIN categories c ON c.id=r.categoryId
+        WHERE o.driverId=? AND o.status='pending' ORDER BY o.id DESC`).all(+mOffers[1])
+        .map(o => {
+          const pickupKm = drvRow && drvRow.lat != null ? haversineKm(drvRow.lat, drvRow.lng, o.fromLat, o.fromLng) * 1.3 : null;
+          const pr = db.prepare("SELECT COALESCE(AVG(ratingPassenger),0) avg, COUNT(ratingPassenger) n FROM rides WHERE passengerId=(SELECT passengerId FROM rides WHERE id=?) AND ratingPassenger IS NOT NULL").get(o.rideId);
+          return { ...o, pickupKm: pickupKm != null ? +pickupKm.toFixed(1) : null,
+            pickupMin: pickupKm != null ? Math.max(1, Math.round(pickupKm / 28 * 60)) : null,
+            passengerRating: pr && pr.n ? +Number(pr.avg).toFixed(1) : null, passengerRatingsCount: pr ? pr.n : 0 };
+        });
       return sendJson(res, 200, offers);
     }
 
@@ -857,6 +876,18 @@ const server = http.createServer(async (req, res) => {
       const progressPct = ride.status === 'in_progress' && eta && totalKm > 0 ? Math.max(0, Math.min(100, Math.round((1 - eta.distanceKm/totalKm)*100))) : (ride.status==='completed'?100:0);
       const arrivalAt = eta ? new Date(Date.now() + eta.etaMinFloat*60000).toISOString() : null;
       const rating = driverRow ? driverRating(driverRow.id) : null;
+      // Rota da viagem (embarque -> destino), cacheada: o motorista vê a linha
+      // tracejada até o embarque E a rota da viagem; o passageiro, a restante.
+      let tripGeometry = null;
+      if (['accepted','arrived','in_progress'].includes(ride.status)) {
+        const tk = ride.id + ':' + ride.fromLat + ',' + ride.fromLng + '>' + ride.toLat + ',' + ride.toLng;
+        if (!tripGeoCache.has(tk)) {
+          const tr = await streetRoute(ride.fromLat, ride.fromLng, ride.toLat, ride.toLng);
+          tripGeoCache.set(tk, tr.geometry);
+          if (tripGeoCache.size > 200) tripGeoCache.clear();
+        }
+        tripGeometry = tripGeoCache.get(tk);
+      }
       return sendJson(res, 200, {
         ride: { id:ride.id, status:ride.status, state, fareCents:ride.fareCents, distanceKm:ride.distanceKm, durationMin:ride.durationMin,
           fromLabel:ride.fromLabel, toLabel:ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng,
@@ -868,6 +899,7 @@ const server = http.createServer(async (req, res) => {
         distanceKm: eta ? eta.distanceKm : null, distanceM: eta ? eta.distanceM : null,
         heading: eta ? eta.heading : (driverRow ? driverRow.heading : null),
         target, routeGeometry: eta ? eta.geometry : null, routeSource: eta ? eta.source : null,
+        tripGeometry, leg: target ? target.kind : null,
         progressPct, arrivalAt, serverNow: now()
       });
     }
@@ -920,6 +952,16 @@ const server = http.createServer(async (req, res) => {
         emitRide(acceptedRide, 'ride');
         return sendJson(res, 200, { ride: acceptedRide });
       } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+    }
+    // Recusar uma oferta: sai da tela do motorista e despacha p/ o próximo.
+    const mOfferReject = pathname.match(/^\/api\/offers\/(\d+)\/reject$/);
+    if (method === 'POST' && mOfferReject) {
+      const offer = db.prepare('SELECT * FROM offers WHERE id=?').get(+mOfferReject[1]);
+      if (!offer || offer.status !== 'pending') return sendJson(res, 409, { error: 'Oferta não está mais disponível.' });
+      db.prepare("UPDATE offers SET status='rejected', respondedAt=? WHERE id=? AND status='pending'").run(now(), offer.id);
+      const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(offer.rideId);
+      const next = ride && ['requesting', 'offers'].includes(ride.status) ? dispatchNearest(ride) : null;
+      return sendJson(res, 200, { ok: true, dispatched: next });
     }
     // Sem resposta em 30 s: despachar p/ o próximo mais próximo
     const mDispatchNext = pathname.match(/^\/api\/rides\/(\d+)\/dispatch-next$/);

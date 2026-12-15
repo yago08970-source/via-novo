@@ -228,3 +228,25 @@ Cada app instala como aplicativo diferente no celular (manifest e service
 worker próprios por escopo), com sessão separada, mas todos ligados no
 mesmo servidor/banco: a corrida pedida no Via Passageiro toca na hora no
 Via Motorista (SSE), e posição/ETA/chat/status ficam sincronizados.
+
+## v6 — redesign profissional + linha tracejada + oferta sobre o mapa
+
+- **Linha da rota corrigida**: tracejada verde = trecho até o embarque (e
+  prévia da oferta embarque → destino); sólida = rota da viagem. O estado
+  das rotas é reaplicado a cada troca de estilo do mapa (claro/escuro), a
+  geometria nunca volta vazia (sem OSRM, desenha a linha reta) e a oferta
+  do motorista traz coordenadas, passageiro, categoria e tempo até o
+  embarque. Marcadores de embarque (ponto verde) e destino (quadrado).
+- **Oferta sobre o mapa**: quando toca corrida, o card flutua sobre o mapa
+  (bottom sheet estilo Uber Driver) com valor em destaque, anel de
+  contagem regressiva, tempo até o passageiro, endereços e botões grandes
+  **Aceitar** (verde) e **Recusar** — recusar despacha para o próximo
+  motorista (`POST /api/offers/:id/reject`). Corrida ativa do motorista e
+  acompanhamento do passageiro (procurando/a caminho) também são overlay
+  sobre o mapa.
+- **Visual sério**: design system neutro (preto/cinzas/branco, verde Via só
+  como destaque), ícones SVG no lugar de emoji, categorias em linhas estilo
+  Uber, ganhos com número-herói e grade de estatísticas, admin como
+  dashboard SaaS com pills de status. Assets `?v=7` + service worker
+  `via-v6` para furar o cache antigo.
+- Testes: `test-v6.mjs` (38) + suítes anteriores = 180 PASS, 0 FAIL.
