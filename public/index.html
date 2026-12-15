@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=7">
+<link rel="stylesheet" href="/styles.css?v=8">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -72,6 +72,15 @@
       <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5.5 4.6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4 2.5-5.5.4 1.2 1.2 2.2 2.5 2.7C11 7.6 11.4 5.2 12 3z"/></svg><span>Demanda</span></button>
     </div>
     <div id="offline-banner" class="offline-banner hidden"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/><path d="M3 3l18 18"/></svg><span>Sem conexão — o mapa e a corrida voltam quando a internet voltar.</div>
+    <div class="where-bar" id="where-bar">
+      <button class="where-main" onclick="focusWhere()" aria-label="Para onde você vai?">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <span>Para onde?</span>
+      </button>
+      <button class="where-clock" onclick="focusSchedule()" aria-label="Agendar corrida" title="Agendar">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      </button>
+    </div>
     <div class="map-badge"><span class="dot"></span> Boituva • SP — toque no mapa para marcar um ponto</div>
   </div>
 
@@ -345,9 +354,9 @@
           <div id="drv-ride-info"></div>
           <div id="drv-live-eta"></div>
           <div class="row"><a id="drv-nav" class="btn" href="#" target="_blank"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg> Navegar até o passageiro</a></div>
-          <div class="row"><button class="btn" onclick="arrivedRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg> Cheguei no embarque</button></div>
-          <div class="row"><input id="board-code" placeholder="Código de embarque (4 dígitos)" maxlength="4"><button class="btn black" onclick="startRide()">Iniciar viagem</button></div>
-          <div class="row"><button class="btn green" onclick="completeRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 5 5L19.5 7"/></svg> Concluir viagem</button></div>
+          <div class="row"><button class="btn black big drv-main-action" onclick="arrivedRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg> Cheguei no embarque</button></div>
+          <div class="row"><input id="board-code" placeholder="Código de embarque (4 dígitos)" maxlength="4"><button class="btn black big drv-main-action" onclick="startRide()">Iniciar viagem</button></div>
+          <div class="row"><button class="btn green big drv-main-action" onclick="completeRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 5 5L19.5 7"/></svg> Concluir viagem</button></div>
           <div class="row"><input id="drv-cancel-reason" placeholder="Motivo do cancelamento"><button class="btn red" onclick="cancelRideDriver()">Cancelar corrida</button></div>
           <div id="drv-chat-wrap" class="hidden">
             <h3>Chat com o passageiro</h3>
@@ -639,6 +648,6 @@
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=7"></script>
+<script src="/app.js?v=8"></script>
 </body>
 </html>

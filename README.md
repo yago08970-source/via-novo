@@ -250,3 +250,23 @@ Via Motorista (SSE), e posição/ETA/chat/status ficam sincronizados.
   dashboard SaaS com pills de status. Assets `?v=7` + service worker
   `via-v6` para furar o cache antigo.
 - Testes: `test-v6.mjs` (38) + suítes anteriores = 180 PASS, 0 FAIL.
+
+## v7 — Carrinho estilo Waze/Google + layout padrão Uber
+
+- **Carrinho novo** (SVG próprio, sem asset copiado): carro visto de cima com
+  carroceria afunilada branca e halo branco, para-brisa e vidro traseiro
+  azul-acinzentados com brilho, teto com faixa verde Via, retrovisores,
+  4 rodas aparecendo, faróis amarelos na frente, lanternas vermelhas atrás
+  e sombra embaixo. Ao vivo e no motorista: 50 px com cone de farol e anel
+  pulsante; próximos e frota do admin: 38 px. Rotação pelo menor ângulo,
+  interpolação suave; mesmo desenho no fallback Leaflet (`divIcon`).
+- **Layout padrão Uber**: mapa herói (68dvh), barra branca "Para onde?"
+  flutuando sobre o mapa com botão de agendar, campos de origem/destino
+  cinza preenchidos sem borda (ponto-linha-quadrado), sugestões com ícone
+  de lugar, categorias em linhas selecionáveis (borda preta 2 px, fundo
+  #f6f6f6, lugares + chegada + preço bold), linha de pagamento e botão
+  primário preto "Confirmar Via …" fixo. Monocromático: preto/branco/
+  cinzas; verde só sinal (online, aceitar, chegou). Motorista: online em
+  pill gigante, oferta com valor manchete, uma ação gigante por vez.
+  Assets `?v=8` + service worker `via-v7`.
+- Testes: `test-v7.mjs` + suítes anteriores (ver relatório da leva).

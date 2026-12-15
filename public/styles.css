@@ -103,8 +103,17 @@ body.mode-admin{background:#f2f3f2}
 .map-pin{display:flex;align-items:center;justify-content:center;cursor:pointer}
 .map-pin.gps-dot{width:16px;height:16px;border-radius:50%;background:var(--blue);
   border:3px solid #fff;box-shadow:0 0 0 6px rgba(29,78,216,.22),0 1px 5px rgba(0,0,0,.4)}
-.car-live{width:44px;height:44px;pointer-events:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45))}
-.car-live-inner{width:44px;height:44px;display:flex;align-items:center;justify-content:center;will-change:transform}
+/* Carrinho estilo Waze/Google (v7): carro de cima, halo branco, sombra e cone de farol */
+.car-live{position:relative;width:50px;height:50px;pointer-events:none}
+.car-live-inner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;will-change:transform}
+.car-live-inner svg{display:block;overflow:visible}
+.car-live .car-cone{display:none}
+.car-live.nav .car-cone{display:block}
+.car-live-ring{display:none;position:absolute;inset:6%;border-radius:50%;
+  background:rgba(22,163,74,.16);border:2px solid rgba(22,163,74,.35)}
+.car-live.nav .car-live-ring{display:block;animation:car-pulse 2.2s ease-out infinite}
+@keyframes car-pulse{0%{transform:scale(.72);opacity:.9}70%{transform:scale(1.12);opacity:0}100%{transform:scale(1.12);opacity:0}}
+.car-live-leaflet{background:none;border:none}
 
 /* ---------- Formulários ---------- */
 label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin:14px 0 6px}
@@ -584,3 +593,89 @@ body.has-offer .map-badge,body.has-active-ride .map-badge{display:none}
 .searching-pulse::after{content:"";position:absolute;inset:0;border-radius:50%;
   border:2px solid var(--green);animation:search-ping 1.6s ease-out infinite}
 @keyframes search-ping{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+
+/* ============================================================
+   v7 — Padrão Uber (pesquisado) + carrinho estilo Waze/Google
+   Mapa é o herói; UI é camada sobre o mapa. Monocromático:
+   preto/branco/cinzas fazem tudo; verde só sinal (online,
+   aceitar, chegou), vermelho só cancelar/dinâmico, azul só
+   localização. Sem gradiente, sombra mínima.
+   ============================================================ */
+/* Mapa herói: 60-80% da tela principal */
+.map-wrap{height:min(68dvh,560px)}
+.sheet{border-radius:16px 16px 0 0;margin-top:-16px}
+.sheet::before{width:36px;height:4px;background:#d9d9d9;margin-bottom:14px}
+/* Barra "Para onde?" flutuando sobre o mapa (só passageiro logado) */
+.where-bar{display:none;position:absolute;top:12px;left:12px;right:84px;z-index:550;
+  height:56px;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.18);
+  align-items:stretch;overflow:hidden}
+body.mode-passenger:not(.auth-needed) .where-bar{display:flex}
+.where-main{flex:1;display:flex;align-items:center;gap:12px;background:none;border:0;cursor:pointer;
+  font-family:var(--font);font-size:19px;font-weight:600;color:var(--ink);padding:0 6px 0 18px;text-align:left}
+.where-main .ic{width:21px;height:21px}
+.where-clock{flex:0 0 auto;width:56px;background:var(--fill);border:0;border-left:1px solid var(--line);
+  cursor:pointer;color:var(--ink);display:flex;align-items:center;justify-content:center}
+.where-clock .ic{width:22px;height:22px}
+.where-clock:active{background:#e9e9e9}
+/* Busca: campos cinza preenchidos, sem borda, ponto-linha-quadrado */
+.searchbar{background:transparent;border:0;box-shadow:none;padding:0}
+.searchbar::before{left:27px;top:58px;bottom:58px;z-index:1}
+.searchbar .srow{background:#f3f3f3;border-radius:12px;padding:10px 14px;margin-bottom:8px;min-height:56px}
+.searchbar .srow + .srow{border-top:0}
+.searchbar input{background:transparent;font-size:16px;font-weight:500}
+.searchbar input::placeholder{color:#6b6b6b}
+.searchbar .btn.ghost{background:#fff;border-color:#e2e2e2}
+.sug{gap:14px;padding:14px 6px}
+.sug .ic{width:20px;height:20px;color:var(--mut);flex:0 0 auto}
+.sug-text{display:flex;flex-direction:column;min-width:0}
+.sug-text b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sug-text small{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Opções de corrida: linhas selecionáveis + confirmar preto fixo */
+.cat-row{min-height:84px;align-items:center;padding:14px 14px;border:2px solid transparent;
+  border-radius:14px;cursor:pointer;margin-bottom:6px}
+.cat-row + .cat-row{border-top:2px solid transparent}
+.cat-row:hover{border-color:#e2e2e2}
+.cat-row.selected{border-color:#111;background:#f6f6f6}
+.cat-ico{width:60px;height:60px;background:transparent;border-radius:0}
+.cat-ico .cat-car{display:block;width:56px;height:56px}
+.cat-ico .cat-car svg{overflow:visible}
+.cat-ico .cat-car .car-cone{display:none}
+.cat-name{font-size:17px}
+.cat-seats{font-size:12.5px;font-weight:600;color:var(--mut)}
+.cat-eta{font-weight:500}
+.cat-price{font-size:18px}
+.pay-line{display:flex;align-items:center;gap:10px;padding:14px 4px 10px;font-size:14.5px;
+  border-top:1px solid var(--line);margin-top:8px}
+.pay-line .ic{width:20px;height:20px}
+.pay-line .mut{margin-left:auto;font-size:12.5px}
+.btn.big{min-height:56px;border-radius:12px}
+.confirm-ride{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:5;
+  box-shadow:0 6px 20px rgba(0,0,0,.25)}
+/* Corrida ativa passageiro: placa grande, cartão limpo */
+.plate-badge{font-size:19px;font-weight:800;padding:4px 12px;border-radius:8px;letter-spacing:.08em}
+.driver-live-card{background:#fff;border:1px solid var(--line);box-shadow:var(--sh-sm)}
+.eta-big{font-size:28px}
+/* Monocromático: logos pretos, verde só sinal */
+.brand .logo,.auth-logo{background:#111}
+.entry-logo{background:#fff;color:#111}
+.admin-side-brand .logo{background:#fff;color:#111}
+.admin-nav button.active .ic{color:#111}
+.stat-card.accent{background:#111}
+.wallet-card{background:#111}
+.chip:hover{background:#e9e9e9}
+/* Motorista: online pill gigante, oferta manchete, uma ação gigante */
+.online-big{min-height:60px;border-radius:999px;font-size:18px;font-weight:800}
+.offer-fare{font-size:44px}
+.offer-card{border-radius:16px}
+#drv-active .drv-main-action{min-height:64px;font-size:18px;font-weight:800;border-radius:14px}
+#drv-active .btn{min-height:52px}
+.earn-value{font-size:48px}
+@media (max-width:760px){
+  .map-wrap{height:min(64dvh,520px)}
+  .sheet{border-radius:16px 16px 0 0}
+  .where-bar{right:12px;top:10px}
+  .map-controls{top:76px}
+  body.mode-driver .map-controls,body.mode-admin .map-controls{top:12px}
+  .offer-fare{font-size:40px}
+}
+@media (min-width:761px){.map-wrap{height:min(70dvh,580px)}}

@@ -438,7 +438,7 @@ $('dest-input').addEventListener('input', () => {
       const list = await api('/api/geocode?q=' + encodeURIComponent(q));
       list.forEach(s => {
         const d = document.createElement('div');
-        d.className = 'sug'; d.textContent = s.label;
+        d.className = 'sug'; d.innerHTML = icon('pin') + '<span class="sug-text"><b>' + s.label.split(',')[0] + '</b><small>' + s.label + '</small></span>';
         d.onclick = () => { setTo(s.lat, s.lng, s.label); box.innerHTML = ''; };
         box.appendChild(d);
       });
@@ -619,12 +619,29 @@ async function loadNearbyDrivers() {
     ds.forEach(d => {
       if (!d.lat) return;
       if (mapEngine === 'maplibre' && map) {
-        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
+        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 38), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
       } else if (mapEngine === 'leaflet' && map) {
-        nearbyMarkers.push(L.marker([d.lat, d.lng]).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
+        nearbyMarkers.push(L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 38) }).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
       }
     });
   } catch {}
+}
+function focusWhere() {
+  const i = $('dest-input'); if (!i) return;
+  i.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => i.focus({ preventScroll: true }), 350);
+}
+function focusSchedule() {
+  const i = $('sched-datetime'); if (!i) return;
+  i.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { i.focus({ preventScroll: true }); if (i.showPicker) try { i.showPicker(); } catch {} }, 350);
+}
+let selectedCat = null;
+function selectCategory(id, name) {
+  selectedCat = { id, name };
+  document.querySelectorAll('.cat-row').forEach(r => r.classList.toggle('selected', +r.dataset.cat === id));
+  const b = $('confirm-ride-btn');
+  if (b) b.textContent = 'Confirmar Via ' + name;
 }
 async function showCategories() {
   if (!from || !to) return toast('Defina origem (GPS ou toque no mapa) e destino.');
@@ -656,13 +673,18 @@ async function showCategories() {
       ${minAdj ? `<div class="pb-row"><span>Tarifa mínima</span><span>+${BRL(minAdj)}</span></div>` : ''}
       ${couponCode ? `<div class="pb-row"><span>Cupom ${couponCode}${coupon ? '' : ' (confere ao pedir)'}</span><span>${discount ? '−' + BRL(discount) : '—'}</span></div>` : ''}
       <div class="pb-row total"><span>Total</span><span>${BRL(total)}</span></div></div>`;
-    return `<div class="cat-row">
-      <div class="cat-ico">${ico}</div>
-      <div class="cat-main"><div class="cat-name">${c.name} <span class="cat-eta">~${q.durationMin} min</span></div>
+    const arrival = new Date(Date.now() + q.durationMin * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const seats = c.name === 'Moto' ? '1 lugar' : '4 lugares';
+    return `<div class="cat-row" data-cat="${c.id}" role="button" tabindex="0" aria-label="Via ${c.name}, ${BRL(total)}" onclick="selectCategory(${c.id}, '${c.name}')">
+      <div class="cat-ico">${c.name === 'Moto' ? ico : '<span class="cat-car">' + carSvg() + '</span>'}</div>
+      <div class="cat-main"><div class="cat-name">Via ${c.name} <span class="cat-seats">${seats}</span></div>
+      <div class="cat-eta">Chegada às ${arrival} • ~${q.durationMin} min de viagem</div>
       <div class="cat-desc">${c.description} • ${km.toFixed(1).replace('.', ',')} km${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}</div>${breakdown}</div>
-      <div class="cat-side"><div class="cat-price">${BRL(total)}</div>
-      <button class="btn black cat-btn" onclick="requestRide(${c.id})">Pedir</button></div></div>`;
-  }).join('');
+      <div class="cat-side"><div class="cat-price">${BRL(total)}</div></div></div>`;
+  }).join('')
+    + `<div class="pay-line">${icon('cash')}<span>Pagamento: <b>${({ pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', wallet: 'Saldo Via' })[$('pay-method').value] || 'Pix'}</b></span><span class="mut">troque acima, se quiser</span></div>
+       <button id="confirm-ride-btn" class="btn black big confirm-ride" onclick="requestRide(selectedCat ? selectedCat.id : ${cats[0] ? cats[0].id : 1})">Confirmar Via ${cats[0] ? cats[0].name : ''}</button>`;
+  if (cats[0]) selectCategory(cats[0].id, cats[0].name);
   $('category-picker').classList.remove('hidden');
 }
 async function requestRide(categoryId) {
@@ -1023,13 +1045,13 @@ function updateAdminMapData() {
     overview.drivers.filter(d => d.online && d.lat).forEach(d => {
       seen.add(d.id);
       let holder = adminCarAnims.get(d.id);
-      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
+      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 38), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
       animateHolderTo(holder, d.lat, d.lng, d.heading || 0);
     });
     for (const [id, holder] of adminCarAnims) if (!seen.has(id)) { holder.marker.remove(); adminCarAnims.delete(id); }
   } else if (mapEngine === 'leaflet' && adminMap.eachLayer) {
     adminMap.eachLayer(l => { if (l instanceof L.Marker || l instanceof L.Circle) adminMap.removeLayer(l); });
-    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng]).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
+    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 38) }).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
     // Calor da demanda: círculos nos embarques recentes.
     overview.rides.slice(0, 20).forEach(r => L.circle([r.fromLat, r.fromLng], { radius: 300, color: '#f97316', fillOpacity: 0.3 }).addTo(adminMap));
   }
@@ -1101,13 +1123,67 @@ async function poll() {
 }
 
 // ================= AO VIVO estilo Uber: carro animado + ETA =================
-function makeCarEl(heading) {
+// Carrinho estilo Waze/Google Maps, desenhado do zero (SVG próprio, sem asset copiado):
+// carro visto de cima, frente para cima (heading 0 = norte), para-brisa e vidro traseiro
+// azul-acinzentados com brilho, teto branco com faixa verde Via, retrovisores, 4 rodas
+// aparecendo, faróis amarelos na frente, lanternas vermelhas atrás, sombra embaixo e
+// contorno branco (halo) para destacar no mapa claro e no escuro.
+function carSvg() {
+  return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Carro" role="img">'
+    // cone de luz dos faróis à frente (só aparece na variante nav, via CSS)
+    + '<path class="car-cone" d="M32 1 L47 26 Q32 19 17 26 Z" fill="#fde68a" opacity="0.38"/>'
+    // sombra sob o carro
+    + '<ellipse class="car-shadow" cx="32" cy="37" rx="17" ry="24" fill="#000" opacity="0.28"/>'
+    // rodas (atrás da carroceria, pontas aparecendo)
+    + '<g class="car-wheels" fill="#111827">'
+    + '<rect x="12" y="15" width="6.5" height="11" rx="2.6"/><rect x="45.5" y="15" width="6.5" height="11" rx="2.6"/>'
+    + '<rect x="12" y="41" width="6.5" height="11" rx="2.6"/><rect x="45.5" y="41" width="6.5" height="11" rx="2.6"/></g>'
+    // retrovisores
+    + '<g class="car-mirrors" fill="#f8fafc" stroke="#1f2937" stroke-width="1">'
+    + '<rect x="10.5" y="23" width="7" height="4.6" rx="2.2"/><rect x="46.5" y="23" width="7" height="4.6" rx="2.2"/></g>'
+    // carroceria afunilada (capô curto, traseira arredondada) com halo branco
+    + '<path class="car-body-halo" d="M32 5.5 C40.5 5.5 46.5 10 48 18.5 L49 43.5 C49 52 44.5 57.5 38 58 L26 58 C19.5 57.5 15 52 15 43.5 L16 18.5 C17.5 10 23.5 5.5 32 5.5 Z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>'
+    + '<path class="car-body" d="M32 5.5 C40.5 5.5 46.5 10 48 18.5 L49 43.5 C49 52 44.5 57.5 38 58 L26 58 C19.5 57.5 15 52 15 43.5 L16 18.5 C17.5 10 23.5 5.5 32 5.5 Z" fill="#f8fafc" stroke="#1f2937" stroke-width="1.4" stroke-linejoin="round"/>'
+    // linhas do capô
+    + '<path d="M22 9 Q32 7 42 9" fill="none" stroke="#cbd5e1" stroke-width="1.2"/>'
+    // grade dianteira
+    + '<rect x="27" y="7.6" width="10" height="2.6" rx="1.3" fill="#94a3b8"/>'
+    // faróis (frente = direção óbvia)
+    + '<g class="car-headlights"><ellipse cx="20.5" cy="11" rx="4.2" ry="2.7" transform="rotate(-22 20.5 11)" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/>'
+    + '<ellipse cx="43.5" cy="11" rx="4.2" ry="2.7" transform="rotate(22 43.5 11)" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/></g>'
+    // para-brisa com brilho diagonal
+    + '<path class="car-windshield" d="M21 24.5 Q32 20.8 43 24.5 L41.6 30.8 Q32 28.2 22.4 30.8 Z" fill="#334155"/>'
+    + '<path d="M26 23.2 L31 22.2 L27.5 29.4 L24 29.9 Z" fill="#fff" opacity="0.32"/>'
+    // vidros laterais
+    + '<g class="car-side-glass" fill="#64748b" opacity="0.85"><rect x="17.6" y="31" width="3.2" height="12" rx="1.4"/><rect x="43.2" y="31" width="3.2" height="12" rx="1.4"/></g>'
+    // teto com faixa verde Via
+    + '<rect class="car-roof" x="22.4" y="31" width="19.2" height="13" rx="3" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>'
+    + '<rect class="car-stripe" x="29.4" y="31" width="5.2" height="13" fill="#16a34a"/>'
+    // vidro traseiro
+    + '<path class="car-rear-window" d="M22.4 45.2 Q32 47.8 41.6 45.2 L43.2 50.2 Q32 53.4 20.8 50.2 Z" fill="#475569"/>'
+    + '<path d="M26 46.4 L30.5 47.2 L27.8 51.6 L24.6 50.8 Z" fill="#fff" opacity="0.22"/>'
+    // lanternas traseiras vermelhas
+    + '<g class="car-taillights" fill="#ef4444"><rect x="18.6" y="54.2" width="7.4" height="3" rx="1.5"/><rect x="38" y="54.2" width="7.4" height="3" rx="1.5"/></g>'
+    + '</svg>';
+}
+function makeCarEl(heading, size, opts) {
+  const px = size || 50;
   const el = document.createElement('div');
-  el.className = 'car-live';
-  el.innerHTML = '<div class="car-live-inner"><svg viewBox="0 0 48 48" width="40" height="40" aria-label="Carro"><g><rect x="13" y="4" width="22" height="40" rx="9" fill="#111827" stroke="#fff" stroke-width="2.5"/><rect x="17" y="13" width="14" height="9" rx="3" fill="#93c5fd"/><rect x="17" y="27" width="14" height="7" rx="3" fill="#374151"/><circle cx="17" cy="8" r="2.4" fill="#fde68a"/><circle cx="31" cy="8" r="2.4" fill="#fde68a"/><rect x="10" y="10" width="4" height="8" rx="2" fill="#111827"/><rect x="34" y="10" width="4" height="8" rx="2" fill="#111827"/><rect x="10" y="31" width="4" height="8" rx="2" fill="#111827"/><rect x="34" y="31" width="4" height="8" rx="2" fill="#111827"/></g></svg></div>';
+  el.className = 'car-live' + (px <= 40 ? ' small' : '') + (opts && opts.nav ? ' nav' : '');
+  el.style.width = px + 'px'; el.style.height = px + 'px';
+  el.innerHTML = '<div class="car-live-ring"></div><div class="car-live-inner">' + carSvg() + '</div>';
   const inner = el.querySelector('.car-live-inner');
   if (inner) inner.style.transform = 'rotate(' + (heading || 0) + 'deg)';
   return el;
+}
+// Mesmo carrinho no fallback Leaflet (divIcon com rotação no elemento interno).
+function makeCarIcon(heading, size, opts) {
+  const px = size || 38;
+  return L.divIcon({
+    className: 'car-live-leaflet',
+    html: '<div class="car-live' + (px <= 40 ? ' small' : '') + (opts && opts.nav ? ' nav' : '') + '" style="width:' + px + 'px;height:' + px + 'px"><div class="car-live-ring"></div><div class="car-live-inner" style="transform:rotate(' + (heading || 0) + 'deg)">' + carSvg() + '</div></div>',
+    iconSize: [px, px], iconAnchor: [px / 2, px / 2]
+  });
 }
 function shortestAngle(a, b) { let d = (b - a) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
 // Move o marcador suavemente (interpolação ~2s), sem teleportar.
@@ -1148,9 +1224,13 @@ function setCarRotation(holder, heading) {
   } catch {}
 }
 function ensureCarMarker(lat, lng, heading) {
-  if (mapEngine !== 'maplibre' || !map) return null;
+  if (!map) return null;
   if (!carAnim) {
-    carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+    if (mapEngine === 'maplibre') {
+      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 50, { nav: true }), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+    } else if (mapEngine === 'leaflet' && window.L) {
+      carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 50, { nav: true }), interactive: false }).addTo(map), cur: null, raf: null };
+    } else return null;
   }
   return carAnim;
 }
@@ -1194,7 +1274,7 @@ function renderLive(live) {
   lastLive = live;
   const d = live.driver;
   drawLiveRoutes(live); // linha tracejada + rota da viagem, mesmo sem GPS do carro
-  if (d && d.lat != null && mapEngine === 'maplibre') {
+  if (d && d.lat != null) {
     const holder = ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
     if (holder) animateHolderTo(holder, d.lat, d.lng, live.heading || d.heading || 0);
     if (['enroute', 'arriving', 'arrived', 'in_progress'].includes(live.ride.state)) followCamera(d.lat, d.lng, live.heading);
@@ -1232,7 +1312,7 @@ function startGpsWatch() {
     if ((heading == null || isNaN(heading)) && myPos) heading = bearingBetween(myPos.lat, myPos.lng, lat, lng);
     const speedKmh = pos.coords.speed != null && !isNaN(pos.coords.speed) ? +(pos.coords.speed * 3.6).toFixed(1) : null;
     myPos = { lat, lng, heading: heading || 0 };
-    if (role === 'driver' && mapEngine === 'maplibre') {
+    if (role === 'driver') {
       const holder = ensureCarMarker(lat, lng, heading || 0);
       if (holder) animateHolderTo(holder, lat, lng, heading || 0);
       if (rideId) followCamera(lat, lng, heading);
@@ -1271,7 +1351,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = await api('/api/geocode?q=' + encodeURIComponent(q));
         list.forEach(sItem => {
           const d = document.createElement('div');
-          d.className = 'sug'; d.textContent = sItem.label;
+          d.className = 'sug'; d.innerHTML = icon('pin') + '<span class="sug-text"><b>' + sItem.label.split(',')[0] + '</b><small>' + sItem.label + '</small></span>';
           d.onclick = () => { si.value = sItem.label; box.innerHTML = ''; };
           box.appendChild(d);
         });
