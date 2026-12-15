@@ -5,9 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Via — Corridas em Boituva</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b1f14">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=3">
+<link rel="stylesheet" href="/styles.css?v=5">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body>
@@ -26,7 +30,10 @@
     <div class="map-controls">
       <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D">🗺️ 3D</button>
       <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte">🧭 Norte</button>
+      <button id="map-follow-btn" class="map-ctl active" onclick="toggleFollowCar()" title="Câmera segue o carro durante a corrida">🎯 Seguir</button>
+      <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos">🔥 Demanda</button>
     </div>
+    <div id="offline-banner" class="offline-banner hidden">📴 Sem conexão — o mapa e a corrida voltam quando a internet voltar.</div>
     <div class="map-badge"><span class="dot"></span> Boituva • SP — toque no mapa para marcar um ponto</div>
   </div>
 
@@ -58,6 +65,12 @@
         <button class="btn" onclick="addFavorite()">＋ Salvar favorito</button>
       </details>
 
+      <details>
+        <summary>📍 Adicionar parada no caminho</summary>
+        <div class="row"><input id="stop-input" placeholder="Endereço da parada em Boituva..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">＋ Parada</button></div>
+        <div id="stop-suggest" class="suggest"></div>
+        <div id="stop-list" class="row"></div>
+      </details>
       <div class="row">
         <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option></select>
         <input id="coupon-input" placeholder="Cupom de desconto (opcional)">
@@ -77,10 +90,13 @@
         <div id="category-list"></div>
       </div>
 
+      <div id="pax-live"></div>
       <div id="pax-status"></div>
       <div id="pax-code" class="code hidden">Código de embarque<br><b id="pax-code-num"></b><br><span class="mut">Passe este código ao motorista para a viagem começar.</span></div>
       <div class="row">
         <button class="btn" onclick="shareRide()">🔗 Compartilhar viagem</button>
+        <button class="btn green" onclick="shareRideWhatsApp()">💬 Enviar no WhatsApp</button>
+        <button id="install-btn" class="btn hidden" onclick="installApp()">📲 Instalar o Via</button>
         <span class="mut" id="share-out"></span>
       </div>
 
@@ -192,6 +208,7 @@
         <div id="drv-active" class="hidden">
           <h3>Corrida ativa <span id="drv-ride-status" class="pill"></span></h3>
           <div id="drv-ride-info"></div>
+          <div id="drv-live-eta"></div>
           <div class="row"><a id="drv-nav" class="btn" href="#" target="_blank">🧭 Navegar até o passageiro</a></div>
           <div class="row"><button class="btn" onclick="arrivedRide()">📍 Cheguei no embarque</button></div>
           <div class="row"><input id="board-code" placeholder="Código de embarque (4 dígitos)" maxlength="4"><button class="btn black" onclick="startRide()">Iniciar viagem</button></div>
@@ -209,6 +226,8 @@
       <div class="subpane hidden" data-dpane="earnings">
         <h2>Meus ganhos</h2>
         <div id="drv-earnings" class="card">Carregando ganhos...</div>
+        <h3>Meta do dia</h3>
+        <div class="row"><input id="drv-goal" type="number" placeholder="Meta em R$ (ex.: 200)"><button class="btn" onclick="setDriverGoal()">Salvar meta</button></div>
         <h3>Histórico e pagamentos</h3>
         <div id="drv-history"><p class="mut">Sem movimentações.</p></div>
       </div>
@@ -291,6 +310,10 @@
       <p class="mut" id="admin-lock-note"></p>
       <h3>Tarifas, comissão e categorias</h3>
       <div class="row"><input id="set-base" type="number" placeholder="Base (centavos, ex. 500)"><input id="set-perkm" type="number" placeholder="Por km (centavos, ex. 200)"><input id="set-commission" type="number" placeholder="Comissão do app (%)"></div>
+      <h3>Preço dinâmico, cancelamento e espera</h3>
+      <div class="row"><label class="check"><input id="set-surge-on" type="checkbox"> Preço dinâmico ligado</label><input id="set-surge-max" type="number" placeholder="Máximo do dinâmico (% , ex. 200 = 2x)"></div>
+      <div class="row"><input id="set-cancel-fee" type="number" placeholder="Taxa de cancelamento (centavos)"><input id="set-cancel-free" type="number" placeholder="Cancelamento grátis (min)"></div>
+      <div class="row"><input id="set-wait-fee" type="number" placeholder="Espera por minuto (centavos)"><input id="set-wait-free" type="number" placeholder="Espera grátis (min)"></div>
       <button class="btn" onclick="saveSettings()">Salvar tarifa e comissão</button>
       <div id="admin-cats"></div>
       <h3>Importar por CSV</h3>
@@ -310,7 +333,7 @@
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=4"></script>
+<script src="/app.js?v=5"></script>
 <script>
 // Abas internas + tema escuro do motorista + gráfico do admin (só visual, não mexe na API).
 (function () {

@@ -121,3 +121,49 @@ exemplo, os prédios 3D são bem mais densos.
 - **Publicado:** repositório https://github.com/yago08970-source/via-novo e
   Railway https://via-novo-production-91550f18.up.railway.app/ (volume
   persistente `via-novo-db` em `/data`, `APP_DB_PATH=/data/app.db`).
+
+## Ao vivo estilo Uber (v4)
+
+- **Carrinho andando**: o motorista online envia o GPS a cada ~2,5s
+  (`POST /api/drivers/:id/position` com lat/lng/direção/velocidade); o
+  passageiro acompanha em `GET /api/rides/:id/live` (poll leve a cada 2,5s)
+  com o carro SVG animado por interpolação (sem teleportar), girando na
+  direção do movimento, rota restante desenhada e câmera seguindo o carro
+  (botão 🎯 Seguir; arrastar o mapa desliga o seguir).
+- **ETA ao vivo**: "Motorista a X min • Y km", estado "chegando" a menos de
+  300 m, "motorista chegou", e durante a viagem "Chegada às HH:MM • faltam
+  X min" com barra de progresso. ETA pela rota de rua (OSRM, com cache de
+  10s por posição) e fallback por distância/velocidade média.
+- **Linha do tempo**: Procurando → A caminho → Chegou → Em viagem →
+  Concluída, com cartão do motorista (nome, avaliação, carro, placa),
+  código de embarque, chat, compartilhar (link + WhatsApp) e emergência.
+- **Preço dinâmico**: quando há mais pedidos aguardando do que motoristas
+  online, o preço sobe (admin liga/desliga e define o máximo, padrão 2x);
+  o passageiro vê o aviso ⚡ na cotação antes de confirmar (`POST /api/quote`).
+- **Paradas**: até 2 paradas no caminho; a rota e o preço incluem as paradas.
+- **Cancelamento e espera**: cancelamento grátis nos primeiros minutos
+  (admin configura; padrão 2 min, depois taxa padrão R$ 5,00 creditada ao
+  motorista); espera no embarque grátis por 2 min, depois por minuto
+  (admin configura) somada à tarifa ao concluir.
+- **Motorista**: calor da demanda no mapa (botão 🔥), meta do dia com
+  progresso, horas online hoje e taxa de aceitação nos Ganhos.
+- **Cadastros salvos**: contas, corridas e crédito ficam no SQLite em volume
+  persistente (`APP_DB_PATH=/data/app.db` no Railway) e sobrevivem a
+  redeploy/restart; a sessão fica salva no aparelho (localStorage), inclusive
+  a corrida ativa, então reabrir o app continua logado e acompanhando.
+- **PWA instalável**: manifest com ícones (PNG gerado pelo servidor em
+  `/icon-192.png` e `/icon-512.png`, sem binário no repo), botão "Instalar
+  o Via" quando o navegador oferece, aviso de sem conexão e service worker
+  `via-v4` com o shell em cache.
+
+### O que o mapa da Uber usa (e o que usamos aqui)
+
+A Uber usa base de mapas própria sobre dados de provedores (Google/Mapbox/
+OpenStreetMap) com trânsito em tempo real e navegação turn-by-turn pagos.
+Aqui usamos **MapLibre GL + OpenFreeMap/OpenStreetMap, grátis e sem chave**:
+mapa 3D inclinado com prédios, rota de rua real via OSRM e ETA calculado
+pela rota. Sem chave paga **não** há trânsito ao vivo nem navegação por voz
+dentro do app (o botão de navegar abre o Google Maps). Para isso no futuro:
+chave do Google Maps Platform ou Mapbox (exige cartão) — opcional, não
+configurado. Push com o app fechado (Firebase) e Pix/cartão automáticos
+(Mercado Pago) também continuam pendentes e não são fingidos.
