@@ -679,3 +679,12 @@ body.mode-passenger:not(.auth-needed) .where-bar{display:flex}
   .offer-fare{font-size:40px}
 }
 @media (min-width:761px){.map-wrap{height:min(70dvh,580px)}}
+
+/* v8 tecnologia Uber */
+.safety-shield{position:absolute;right:14px;top:76px;z-index:6;width:48px;height:48px;border-radius:50%;border:0;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(0,0,0,.25);cursor:pointer}
+.safety-shield .ic{width:26px;height:26px}
+#safety-toolkit{position:absolute;left:12px;right:12px;bottom:96px;z-index:7}
+.safety-card{background:#fff;color:#111;border-radius:16px;padding:16px;box-shadow:0 10px 32px rgba(0,0,0,.28)}
+.safety-alert{background:#fff7ed;border:1px solid #fdba74;color:#7c2d12;border-radius:12px;padding:10px 12px;margin:8px 0}
+.surge-label{background:#7c2d12;color:#fff;font-weight:800;border-radius:999px;padding:4px 10px;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.3)}
+.tip-row{align-items:center;gap:8px;margin-top:10px}

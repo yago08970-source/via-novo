@@ -81,15 +81,15 @@ check('monocromático: logos pretos, verde só sinal',
   styles.includes('.brand .logo,.auth-logo{background:#111}') &&
   styles.includes('.admin-nav button.active .ic{color:#111}'));
 
-// ---- assets v8 / cache ----
-check('assets versionados v8', indexHtml.includes('/styles.css?v=8') && indexHtml.includes('/app.js?v=8'));
-check('service worker via-v7 com shell v8', sw.includes("const CACHE = 'via-v7'") && sw.includes('/app.js?v=8'));
+// ---- assets v9 / cache ----
+check('assets versionados v9', indexHtml.includes('/styles.css?v=9') && indexHtml.includes('/app.js?v=9'));
+check('service worker via-v8 com shell v9', sw.includes("const CACHE = 'via-v8'") && sw.includes('/app.js?v=9'));
 
 // ---- os 3 apps servem localmente ----
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com assets v8 e barra Para onde', r.status === 200 && t.includes('/app.js?v=8') && t.includes('where-bar'));
+  check(path + ' serve 200 com assets v9 e barra Para onde', r.status === 200 && t.includes('/app.js?v=9') && t.includes('where-bar'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem passwordHash', !ov.includes('passwordHash') && !ov.includes('resetToken'));

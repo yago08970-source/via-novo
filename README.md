@@ -270,3 +270,43 @@ Via Motorista (SSE), e posição/ETA/chat/status ficam sincronizados.
   pill gigante, oferta com valor manchete, uma ação gigante por vez.
   Assets `?v=8` + service worker `via-v7`.
 - Testes: `test-v7.mjs` + suítes anteriores (ver relatório da leva).
+
+## Tecnologia estilo Uber (v8)
+
+- **Matching por score**: grade geográfica (~550 m) dos motoristas online, anéis
+  de raio expansivos (1→2→4→8→máx. configurado) e score = ETA até o embarque
+  (peso maior) + avaliação + aceitação − cancelamento + direção + tempo ocioso
+  + fila do ponto. Pedidos simultâneos podem ser atribuídos em lote
+  (`POST /api/matching/run-batch`, e um varredor a cada 2 s pega pedidos sem
+  oferta) sem duplicar motorista. Toda decisão fica em `match_log` e aparece
+  no admin (Operação ao vivo) com o motivo.
+- **Surge por zona**: Boituva dividida em células; demanda (pedidos aguardando)
+  vs oferta (motoristas online) por célula, com suavização/decay e teto do
+  admin. O calor do motorista mostra as zonas com o multiplicador (ex.: 1,50x).
+- **ETA aprendido**: cada viagem concluída grava estimado vs real; o fator por
+  hora do dia corrige cotações e ETA ao vivo. Admin vê erro médio e fator.
+- **Preço fechado**: a cotação gera um token (5 min); confirmar com o token
+  trava o preço mesmo se o dinâmico subir depois.
+- **Segurança**: escudo durante a corrida (compartilhar ao vivo em
+  `/acompanhar/:código`, somente leitura, expira ao concluir; emergência
+  190/192 com dados da corrida; contatos de confiança; PIN de embarque),
+  gravação de áudio no aparelho (MediaRecorder; o servidor registra só o
+  metadado — sem fingir upload), RideCheck (parada longa, desvio grande,
+  encerramento longe do destino) com alerta nos dois apps e no admin.
+- **Telemetria**: excesso de velocidade (limite configurável, padrão 80 km/h)
+  e frenagem/aceleração brusca alimentam o score de direção segura.
+- **Passageiro**: pin de embarque arrastável com endereço atualizando,
+  sugestões por frequência, espera do motorista em contagem, gorjeta
+  pós-corrida creditada ao motorista.
+- **Motorista**: calor com multiplicador por zona, previsão de demanda por
+  hora, fila do ponto (zona/raio configuráveis, posição na fila), ganhos por
+  hora online e relatório semanal.
+- **Confiabilidade**: fila offline no cliente (ações de status reenviadas ao
+  reconectar), SSE com reconexão e backoff, heartbeat do motorista (sem ping
+  > 30 s cai o online, exceto em corrida), aceite/concluir idempotentes.
+
+Limites honestos: trânsito ao vivo e navegação por voz interna precisam de
+chave paga (Google/Mapbox); push com app fechado precisa Firebase/VAPID;
+Pix/cartão automáticos precisam gateway com conta do dono; APK/Play Store
+precisa conta de desenvolvedor Google; checagem criminal/Senatran/Serasa
+precisa serviço contratado e consentimento. Nada disso é fingido.

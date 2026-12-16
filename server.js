@@ -151,6 +151,34 @@ CREATE TABLE IF NOT EXISTS mission_claims (id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE IF NOT EXISTS withdrawals (id INTEGER PRIMARY KEY AUTOINCREMENT, driverId INTEGER NOT NULL, amountCents INTEGER NOT NULL, pixKey TEXT, status TEXT NOT NULL DEFAULT 'requested', createdAt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS broadcasts (id INTEGER PRIMARY KEY AUTOINCREMENT, audience TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL);
 `);
+// ---- migrações v8: tecnologia estilo Uber ----
+addCol('settings', 'speedAlertKmh INTEGER NOT NULL DEFAULT 80');
+addCol('settings', 'queueEnabled INTEGER NOT NULL DEFAULT 1');
+addCol('settings', 'queueZoneName TEXT NOT NULL DEFAULT \'Centro de Boituva\'');
+addCol('settings', 'queueLat REAL NOT NULL DEFAULT -23.2833');
+addCol('settings', 'queueLng REAL NOT NULL DEFAULT -47.6722');
+addCol('settings', 'queueRadiusKm REAL NOT NULL DEFAULT 1.5');
+addCol('drivers', 'lastHeartbeatAt TEXT');
+addCol('drivers', 'safetyScore REAL NOT NULL DEFAULT 100');
+addCol('drivers', 'harshEvents INTEGER NOT NULL DEFAULT 0');
+addCol('drivers', 'speedingEvents INTEGER NOT NULL DEFAULT 0');
+addCol('drivers', 'queueJoinedAt TEXT');
+addCol('drivers', 'queueZone TEXT');
+addCol('rides', 'upfrontFareCents INTEGER');
+addCol('rides', 'tipCents INTEGER NOT NULL DEFAULT 0');
+addCol('rides', 'actualDurationMin REAL');
+addCol('rides', 'etaFactorApplied REAL NOT NULL DEFAULT 1');
+addCol('rides', 'shareExpiresAt TEXT');
+addCol('rides', 'completedLat REAL'); addCol('rides', 'completedLng REAL');
+db.exec(`
+CREATE TABLE IF NOT EXISTS match_log (id INTEGER PRIMARY KEY AUTOINCREMENT, rideId INTEGER NOT NULL, driverId INTEGER, score REAL, etaMin REAL, distanceKm REAL, ringKm REAL, reason TEXT, candidatesJson TEXT, createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS surge_cells (cellKey TEXT PRIMARY KEY, multiplier INTEGER NOT NULL DEFAULT 100, demand INTEGER NOT NULL DEFAULT 0, supply INTEGER NOT NULL DEFAULT 0, centerLat REAL, centerLng REAL, updatedAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS safety_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, rideId INTEGER, kind TEXT NOT NULL, detail TEXT, lat REAL, lng REAL, status TEXT NOT NULL DEFAULT 'open', createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audio_records (id INTEGER PRIMARY KEY AUTOINCREMENT, rideId INTEGER, role TEXT, userId INTEGER, durationSec REAL, sizeBytes INTEGER, storedLocally INTEGER NOT NULL DEFAULT 1, note TEXT, createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS eta_samples (id INTEGER PRIMARY KEY AUTOINCREMENT, hour INTEGER NOT NULL, estimatedMin REAL NOT NULL, actualMin REAL NOT NULL, createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS quotes (token TEXT PRIMARY KEY, fromLat REAL, fromLng REAL, toLat REAL, toLng REAL, categoriesJson TEXT, surgeMultiplier INTEGER, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, driverId INTEGER NOT NULL, rideId INTEGER, kind TEXT NOT NULL, speedKmh REAL, detail TEXT, createdAt TEXT NOT NULL);
+`);
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (4, 'Moto', 70, 'Transporte por moto, mais barato')").run();
@@ -294,17 +322,57 @@ function bearingDeg(aLat,aLng,bLat,bLng){
   const y=Math.sin(dLng)*Math.cos(la2), x=Math.cos(la1)*Math.sin(la2)-Math.sin(la1)*Math.cos(la2)*Math.cos(dLng);
   return (Math.atan2(y,x)*180/Math.PI+360)%360;
 }
-// Preço dinâmico: sobe quando há mais pedidos aguardando do que motoristas online.
-function surgeInfo() {
-  const s = db.prepare('SELECT * FROM settings WHERE id=1').get();
-  const demand = db.prepare("SELECT COUNT(*) c FROM rides WHERE status IN ('requesting','offers')").get().c;
-  const supply = db.prepare("SELECT COUNT(*) c FROM drivers WHERE status='approved' AND online=1").get().c;
-  let multiplier = 100;
-  if (s.surgeEnabled && demand > supply) {
-    const excess = demand - supply;
-    multiplier = Math.min(s.surgeMaxMultiplier || 200, 100 + excess * 25 + (supply === 0 ? 25 : 0));
+// ---- v8: grade geográfica + surge por zona + ETA aprendido ----
+const CELL_DEG = 0.005; // ~550 m
+function cellKey(lat, lng) { return Math.floor(lat / CELL_DEG) + ':' + Math.floor(lng / CELL_DEG); }
+function cellCenter(key) { const [a,b]=key.split(':').map(Number); return { lat:(a+0.5)*CELL_DEG, lng:(b+0.5)*CELL_DEG }; }
+function etaFactorForHour(hour) {
+  const h = hour == null ? new Date().getHours() : hour;
+  let rows = db.prepare('SELECT estimatedMin, actualMin FROM eta_samples WHERE hour=? AND estimatedMin>0 AND actualMin>0').all(h);
+  if (rows.length < 3) rows = db.prepare('SELECT estimatedMin, actualMin FROM eta_samples WHERE estimatedMin>0 AND actualMin>0').all();
+  if (!rows.length) return { factor: 1, samples: 0, hour: h };
+  const ratios = rows.map(r=>r.actualMin/r.estimatedMin).filter(x=>x>=0.3&&x<=3);
+  if (!ratios.length) return { factor: 1, samples: 0, hour: h };
+  const avg = ratios.reduce((a,b)=>a+b,0)/ratios.length;
+  return { factor: +Math.max(0.7, Math.min(1.6, avg)).toFixed(3), samples: ratios.length, hour: h };
+}
+function surgeForCell(lat, lng, touch=true) {
+  const st = db.prepare('SELECT * FROM settings WHERE id=1').get();
+  const key = (lat==null||lng==null) ? 'global' : cellKey(+lat,+lng);
+  let demand, supply;
+  if (key==='global') {
+    demand = db.prepare("SELECT COUNT(*) c FROM rides WHERE status IN ('requesting','offers')").get().c;
+    supply = db.prepare("SELECT COUNT(*) c FROM drivers WHERE status='approved' AND online=1").get().c;
+  } else {
+    const rides = db.prepare("SELECT fromLat,fromLng,status,createdAt FROM rides WHERE status IN ('requesting','offers') OR createdAt>=datetime('now','-10 minutes')").all();
+    // Demanda = pedidos aguardando na célula (últimos 10 min); corrida já
+    // concluída/cancelada não conta, senão o dinâmico nunca desliga.
+    demand = rides.filter(r=>cellKey(r.fromLat,r.fromLng)===key && ['requesting','offers'].includes(r.status)).length;
+    supply = db.prepare("SELECT lat,lng FROM drivers WHERE status='approved' AND online=1 AND lat IS NOT NULL").all().filter(d=>cellKey(d.lat,d.lng)===key).length;
   }
-  return { multiplier, demand, supply, active: multiplier > 100 };
+  let target = 100;
+  if (st.surgeEnabled && demand > supply) target = Math.min(st.surgeMaxMultiplier || 200, 100 + (demand-supply)*25 + (supply===0?25:0));
+  let multiplier = target;
+  if (touch && key!=='global') {
+    const prev = db.prepare('SELECT * FROM surge_cells WHERE cellKey=?').get(key);
+    // Suavização/decay: sobe rápido, desce gradualmente (controle de surge).
+    multiplier = prev ? Math.round(prev.multiplier + (target-prev.multiplier)*(target>prev.multiplier?0.75:0.5)) : target;
+    if (Math.abs(multiplier-target)<=2) multiplier=target;
+    const c=cellCenter(key);
+    db.prepare('INSERT INTO surge_cells (cellKey,multiplier,demand,supply,centerLat,centerLng,updatedAt) VALUES (?,?,?,?,?,?,?) ON CONFLICT(cellKey) DO UPDATE SET multiplier=excluded.multiplier,demand=excluded.demand,supply=excluded.supply,updatedAt=excluded.updatedAt')
+      .run(key,multiplier,demand,supply,c.lat,c.lng,now());
+  }
+  return { multiplier, demand, supply, active: multiplier>100, cellKey:key, targetMultiplier:target };
+}
+function surgeInfo(lat, lng) { return surgeForCell(lat, lng, true); }
+function surgeZones() {
+  // Recalcula células com demanda/oferta e devolve as relevantes p/ heatmap/admin.
+  const keys=new Set();
+  for (const r of db.prepare("SELECT fromLat,fromLng FROM rides WHERE status IN ('requesting','offers') OR createdAt>=datetime('now','-1 day')").all()) keys.add(cellKey(r.fromLat,r.fromLng));
+  for (const d of db.prepare("SELECT lat,lng FROM drivers WHERE online=1 AND lat IS NOT NULL").all()) keys.add(cellKey(d.lat,d.lng));
+  for (const k of keys) { const c=cellCenter(k); surgeForCell(c.lat,c.lng,true); }
+  return db.prepare('SELECT * FROM surge_cells ORDER BY multiplier DESC, demand DESC LIMIT 60').all()
+    .map(z=>({ cellKey:z.cellKey, lat:z.centerLat, lng:z.centerLng, multiplier:z.multiplier, demand:z.demand, supply:z.supply, label:(z.multiplier/100).toFixed(2).replace('.',',')+'x', updatedAt:z.updatedAt }));
 }
 // ETA ao vivo com cache curto (não martela o OSRM a cada poll de 2-3s).
 const etaCache = new Map();
@@ -319,11 +387,12 @@ async function etaTo(driver, targetLat, targetLng) {
   if (straightKm < 0.05) route = { source:'perto', distanceKm: straightKm, durationMin: 0,
     geometry:{ type:'LineString', coordinates:[[driver.lng, driver.lat],[targetLng, targetLat]] } };
   else route = await streetRoute(driver.lat, driver.lng, targetLat, targetLng);
-  const etaMinFloat = route.source === 'perto' ? 0 : Math.max(0, route.distanceKm / 28 * 60 * 0 + (route.durationMin || route.distanceKm / 28 * 60));
+  const etaF = etaFactorForHour().factor;
+  const etaMinFloat = route.source === 'perto' ? 0 : Math.max(0, (route.durationMin || route.distanceKm / 28 * 60) * etaF);
   const value = { distanceKm:+route.distanceKm.toFixed(3), distanceM:Math.round(route.distanceKm*1000),
     etaMin: Math.max(route.distanceKm < 0.05 ? 0 : 1, Math.round(etaMinFloat)), etaMinFloat:+etaMinFloat.toFixed(1),
     geometry: route.geometry, source: route.source,
-    heading: driver.heading != null ? driver.heading : Math.round(bearingDeg(driver.lat, driver.lng, targetLat, targetLng)) };
+    heading: driver.heading != null ? driver.heading : Math.round(bearingDeg(driver.lat, driver.lng, targetLat, targetLng)), etaFactor: etaF };
   etaCache.set(key, { at: Date.now(), value });
   if (etaCache.size > 500) etaCache.clear();
   return value;
@@ -338,42 +407,188 @@ function expireOldOffers() {
   const cutoff = new Date(Date.now() - Math.max(5, st?.offerTimeoutSec || 30) * 1000).toISOString();
   db.prepare("UPDATE offers SET status='expired' WHERE status='pending' AND createdAt < ?").run(cutoff);
 }
-// Despacho automático: cria oferta p/ motorista online aprovado mais próximo
-// que ainda não recebeu oferta nesta corrida. Moto só despacha p/ moto;
-// carro/SUV/Conforto só p/ carro. Retorna a oferta ou null.
-function dispatchNearest(ride) {
+// ---- v8: MATCHING ENGINE (geo index + score + anéis + batch) ----
+function buildGeoIndex(drivers) {
+  const idx = new Map();
+  for (const d of drivers) { const k=cellKey(d.lat,d.lng); if(!idx.has(k)) idx.set(k,[]); idx.get(k).push(d); }
+  return idx;
+}
+function driversInRadius(index, lat, lng, radiusKm) {
+  const out=[]; const cellKm=CELL_DEG*111; const span=Math.ceil(radiusKm/cellKm);
+  const ci=Math.floor(lat/CELL_DEG), cj=Math.floor(lng/CELL_DEG);
+  for(let i=ci-span;i<=ci+span;i++) for(let j=cj-span;j<=cj+span;j++) {
+    for(const d of (index.get(i+':'+j)||[])) if(haversineKm(lat,lng,d.lat,d.lng)<=radiusKm) out.push(d);
+  }
+  return out;
+}
+function driverMatchStats(driverId) {
+  const rating=driverRating(driverId);
+  const tot=db.prepare('SELECT COUNT(*) c FROM offers WHERE driverId=?').get(driverId).c;
+  const acc=db.prepare("SELECT COUNT(*) c FROM offers WHERE driverId=? AND status='accepted'").get(driverId).c;
+  const fin=db.prepare("SELECT COUNT(*) c FROM rides WHERE driverId=? AND status IN ('completed','cancelled')").get(driverId).c;
+  const canc=db.prepare("SELECT COUNT(*) c FROM rides WHERE driverId=? AND status='cancelled' AND cancelledBy='driver'").get(driverId).c;
+  const last=db.prepare("SELECT MAX(completedAt) m FROM rides WHERE driverId=? AND status='completed'").get(driverId).m;
+  return { rating: rating.count?rating.avg:4.8, ratingsCount:rating.count,
+    acceptanceRate: tot?acc/tot*100:100, cancellationRate: fin?canc/fin*100:0,
+    idleMin: last?Math.min(120,(Date.now()-new Date(last))/60000):60 };
+}
+function scoreCandidate(ride, d) {
+  const km=haversineKm(ride.fromLat,ride.fromLng,d.lat,d.lng);
+  const roadKm=km*1.3; const etaMin=Math.max(1, roadKm/28*60*etaFactorForHour().factor);
+  const st=driverMatchStats(d.id);
+  let direction=0;
+  if(d.heading!=null){ const want=bearingDeg(d.lat,d.lng,ride.fromLat,ride.fromLng); let diff=Math.abs(((d.heading-want)%360+360)%360); if(diff>180)diff=360-diff; direction=Math.cos(diff*Math.PI/180); }
+  // ETA manda; avaliação/aceitação/direção/ociosidade ajustam (Uber-like).
+  const score=100 - etaMin*6 + (st.rating-4)*8 + st.acceptanceRate*0.12 - st.cancellationRate*0.25 + direction*5 + Math.min(10,st.idleMin/6) + (d.queueJoinedAt?8:0);
+  return { driver:d, driverId:d.id, distanceKm:+km.toFixed(2), roadKm:+roadKm.toFixed(2), etaMin:+etaMin.toFixed(1),
+    score:+score.toFixed(2), rating:st.rating, acceptanceRate:Math.round(st.acceptanceRate),
+    cancellationRate:Math.round(st.cancellationRate), direction:+direction.toFixed(2), idleMin:Math.round(st.idleMin) };
+}
+function eligibleDrivers(ride, excludeIds) {
   expireOldOffers();
-  const cat = db.prepare('SELECT name FROM categories WHERE id=?').get(ride.categoryId);
-  const wantMoto = cat && cat.name === 'Moto';
-  const cfg = db.prepare('SELECT dispatchRadiusKm FROM settings WHERE id=1').get();
-  const radiusKm = cfg?.dispatchRadiusKm > 0 ? cfg.dispatchRadiusKm : 15;
-  const busy = new Set(db.prepare("SELECT driverId FROM rides WHERE driverId IS NOT NULL AND status IN ('accepted','arrived','in_progress')").all().map(r => r.driverId));
-  const drivers = db.prepare("SELECT * FROM drivers WHERE status='approved' AND online=1 AND lat IS NOT NULL AND lng IS NOT NULL AND vehicleType=?").all(wantMoto ? 'moto' : 'carro');
-  if (!drivers.length) return null;
-  const already = new Set(db.prepare('SELECT driverId FROM offers WHERE rideId=?').all(ride.id).map(o => o.driverId));
-  const ranked = drivers.filter(d => {
-      if (already.has(d.id) || busy.has(d.id)) return false;
-      if (d.acceptedCategories) { try { const ac = JSON.parse(d.acceptedCategories); if (Array.isArray(ac) && ac.length && !ac.map(Number).includes(Number(ride.categoryId))) return false; } catch {} }
-      // Modo destino: só corridas cuja direção aproxima o motorista do destino dele.
-      if (d.destLat != null && d.destLng != null) {
-        const toDestFromPickup = haversineKm(ride.fromLat, ride.fromLng, d.destLat, d.destLng);
-        const toDestFromDropoff = haversineKm(ride.toLat, ride.toLng, d.destLat, d.destLng);
-        if (toDestFromDropoff > toDestFromPickup + 1) return false;
-      }
-      return true;
-    })
-    .map(d => ({ d, km: haversineKm(ride.fromLat, ride.fromLng, d.lat, d.lng) }))
-    .filter(x => x.km <= radiusKm)
-    .sort((a, b) => a.km - b.km);
-  if (!ranked.length) return null;
-  const best = ranked[0];
-  const o = db.prepare("INSERT INTO offers (rideId, driverId, fareCents, kind, status, createdAt) VALUES (?,?,?,?, 'pending', ?)")
-    .run(ride.id, best.d.id, ride.fareCents, 'dispatch', now());
-  const offer = { id: Number(o.lastInsertRowid), driverId: best.d.id, driverName: best.d.name, distanceKm: +best.km.toFixed(2), fareCents: ride.fareCents };
-  emitEvent('driver', best.d.id, 'offer', { rideId: ride.id, offerId: offer.id, fareCents: ride.fareCents, fromLabel: ride.fromLabel, toLabel: ride.toLabel });
+  const cat=db.prepare('SELECT name FROM categories WHERE id=?').get(ride.categoryId);
+  const wantMoto=cat&&cat.name==='Moto';
+  const busy=new Set(db.prepare("SELECT driverId FROM rides WHERE driverId IS NOT NULL AND status IN ('accepted','arrived','in_progress')").all().map(r=>r.driverId));
+  const already=new Set(db.prepare('SELECT driverId FROM offers WHERE rideId=?').all(ride.id).map(o=>o.driverId));
+  const all=db.prepare("SELECT * FROM drivers WHERE status='approved' AND online=1 AND lat IS NOT NULL AND lng IS NOT NULL AND vehicleType=?").all(wantMoto?'moto':'carro');
+  const filtered=all.filter(d=>{
+    if(already.has(d.id)||busy.has(d.id)||(excludeIds&&excludeIds.has(d.id))) return false;
+    if(d.acceptedCategories){ try{const ac=JSON.parse(d.acceptedCategories); if(Array.isArray(ac)&&ac.length&&!ac.map(Number).includes(Number(ride.categoryId))) return false;}catch{} }
+    if(d.destLat!=null&&d.destLng!=null){
+      if(haversineKm(ride.toLat,ride.toLng,d.destLat,d.destLng)>haversineKm(ride.fromLat,ride.fromLng,d.destLat,d.destLng)+1) return false;
+    }
+    return true;
+  });
+  return { index:buildGeoIndex(filtered), filtered };
+}
+function rankedCandidates(ride, excludeIds) {
+  const cfg=db.prepare('SELECT dispatchRadiusKm FROM settings WHERE id=1').get();
+  const maxKm=cfg?.dispatchRadiusKm>0?cfg.dispatchRadiusKm:15;
+  const {index}=eligibleDrivers(ride,excludeIds);
+  const rings=[1,2,4,8,maxKm].filter((v,i,a)=>v<=maxKm&&a.indexOf(v)===i);
+  if(!rings.includes(maxKm)) rings.push(maxKm);
+  for(const ring of rings){
+    const cands=driversInRadius(index,ride.fromLat,ride.fromLng,ring).map(d=>scoreCandidate(ride,d)).sort((a,b)=>b.score-a.score);
+    if(cands.length) return { candidates:cands, ringKm:ring };
+  }
+  return { candidates:[], ringKm:maxKm };
+}
+function createOfferFromCandidate(ride, cand, ringKm, kind='dispatch') {
+  const o=db.prepare("INSERT INTO offers (rideId, driverId, fareCents, kind, status, createdAt) VALUES (?,?,?,?, 'pending', ?)")
+    .run(ride.id,cand.driverId,ride.fareCents,kind,now());
+  const offer={ id:Number(o.lastInsertRowid), driverId:cand.driverId, driverName:cand.driver.name,
+    distanceKm:cand.distanceKm, etaMin:cand.etaMin, score:cand.score, fareCents:ride.fareCents };
+  const reason=`score ${cand.score}: ETA ${cand.etaMin} min (${cand.distanceKm} km), avaliação ${cand.rating}, aceitação ${cand.acceptanceRate}%, cancelamento ${cand.cancellationRate}%, direção ${cand.direction}, ocioso ${cand.idleMin} min, anel ${ringKm} km`;
+  try{ db.prepare('INSERT INTO match_log (rideId,driverId,score,etaMin,distanceKm,ringKm,reason,candidatesJson,createdAt) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(ride.id,cand.driverId,cand.score,cand.etaMin,cand.distanceKm,ringKm,reason,JSON.stringify([cand].map(({driver,...x})=>x)),now()); }catch{}
+  emitEvent('driver',cand.driverId,'offer',{rideId:ride.id,offerId:offer.id,fareCents:ride.fareCents,fromLabel:ride.fromLabel,toLabel:ride.toLabel,score:cand.score,etaMin:cand.etaMin});
   return offer;
 }
+function dispatchNearest(ride, excludeIds) {
+  const {candidates,ringKm}=rankedCandidates(ride,excludeIds);
+  if(!candidates.length){
+    try{ db.prepare('INSERT INTO match_log (rideId,driverId,score,ringKm,reason,createdAt) VALUES (?,?,?,?,?,?)').run(ride.id,null,null,ringKm,'sem motorista elegível no raio',now()); }catch{}
+    return null;
+  }
+  // Log com todos os candidatos avaliados (admin vê o porquê).
+  const offer=createOfferFromCandidate(ride,candidates[0],ringKm);
+  try{ db.prepare('UPDATE match_log SET candidatesJson=? WHERE id=(SELECT MAX(id) FROM match_log WHERE rideId=?)')
+    .run(JSON.stringify(candidates.slice(0,8).map(({driver,...x})=>x)),ride.id); }catch{}
+  return offer;
+}
+// Batch: pedidos simultâneos são atribuídos juntos (guloso pela matriz de scores,
+// nenhum motorista recebe duas corridas do mesmo lote).
+function runMatchingBatch(rideIds) {
+  let rides;
+  if(Array.isArray(rideIds)&&rideIds.length) rides=rideIds.map(id=>db.prepare('SELECT * FROM rides WHERE id=?').get(id)).filter(r=>r&&['requesting','offers'].includes(r.status));
+  else rides=db.prepare("SELECT * FROM rides WHERE status IN ('requesting','offers') AND id NOT IN (SELECT rideId FROM offers WHERE status='pending') ORDER BY createdAt LIMIT 20").all();
+  const pairs=[];
+  for(const ride of rides){ const {candidates,ringKm}=rankedCandidates(ride); for(const c of candidates) pairs.push({ride,cand:c,ringKm}); }
+  pairs.sort((a,b)=>b.cand.score-a.cand.score);
+  const usedDrivers=new Set(), usedRides=new Set(), assigned=[];
+  for(const p of pairs){
+    if(usedDrivers.has(p.cand.driverId)||usedRides.has(p.ride.id)) continue;
+    const offer=createOfferFromCandidate(p.ride,p.cand,p.ringKm,'batch');
+    usedDrivers.add(p.cand.driverId); usedRides.add(p.ride.id);
+    assigned.push({rideId:p.ride.id,...offer});
+    notify('driver',p.cand.driverId,`Nova corrida #${p.ride.id}: ${BRL(p.ride.fareCents)}`);
+  }
+  return assigned;
+}
+// ---- v8: segurança RideCheck + telemetria + heartbeat ----
+function safetyAlert(ride, kind, detail, lat, lng) {
+  const recent=db.prepare("SELECT id FROM safety_alerts WHERE rideId=? AND kind=? AND createdAt>=datetime('now','-5 minutes')").get(ride?ride.id:null,kind);
+  if(recent) return null;
+  const r=db.prepare('INSERT INTO safety_alerts (rideId,kind,detail,lat,lng,createdAt) VALUES (?,?,?,?,?,?)')
+    .run(ride?ride.id:null,kind,detail,lat??null,lng??null,now());
+  const alert={id:Number(r.lastInsertRowid),rideId:ride?ride.id:null,kind,detail,lat,lng,createdAt:now()};
+  if(ride){ emitEvent('passenger',ride.passengerId,'safety',alert); if(ride.driverId)emitEvent('driver',ride.driverId,'safety',alert); }
+  emitEvent('admin',null,'safety',alert);
+  return alert;
+}
+const stopWatch=new Map(); // rideId -> {lat,lng,since}
+function checkRideSafety(driver, lat, lng, speedKmh, stoppedForSec) {
+  const alerts=[];
+  const st=db.prepare('SELECT speedAlertKmh FROM settings WHERE id=1').get();
+  const ride=db.prepare("SELECT * FROM rides WHERE driverId=? AND status IN ('accepted','arrived','in_progress') ORDER BY id DESC").get(driver.id);
+  // Telemetria: velocidade alta e variação brusca.
+  const prevSpeed=driver.speedKmh;
+  if(speedKmh!=null&&Number.isFinite(+speedKmh)){
+    const sp=+speedKmh;
+    if(sp>(st?.speedAlertKmh??80)){
+      db.prepare('UPDATE drivers SET speedingEvents=COALESCE(speedingEvents,0)+1, safetyScore=MAX(0,COALESCE(safetyScore,100)-2) WHERE id=?').run(driver.id);
+      db.prepare('INSERT INTO telemetry_events (driverId,rideId,kind,speedKmh,detail,createdAt) VALUES (?,?,?,?,?,?)').run(driver.id,ride?ride.id:null,'speeding',sp,`acima de ${st?.speedAlertKmh??80} km/h`,now());
+      alerts.push({kind:'speeding',speedKmh:sp});
+    }
+    if(prevSpeed!=null&&Math.abs(sp-prevSpeed)>=35){
+      db.prepare('UPDATE drivers SET harshEvents=COALESCE(harshEvents,0)+1, safetyScore=MAX(0,COALESCE(safetyScore,100)-1) WHERE id=?').run(driver.id);
+      db.prepare('INSERT INTO telemetry_events (driverId,rideId,kind,speedKmh,detail,createdAt) VALUES (?,?,?,?,?,?)').run(driver.id,ride?ride.id:null,sp>prevSpeed?'harsh_accel':'harsh_brake',sp,`variação ${Math.round(sp-prevSpeed)} km/h`,now());
+      alerts.push({kind:sp>prevSpeed?'harsh_accel':'harsh_brake',speedKmh:sp});
+    }
+  }
+  if(!ride) return alerts;
+  // RideCheck: parada longa fora do destino durante a viagem.
+  if(ride.status==='in_progress'){
+    const distDest=haversineKm(lat,lng,ride.toLat,ride.toLng);
+    const moving=speedKmh==null?null:+speedKmh>5;
+    if (stoppedForSec != null && +stoppedForSec > 180 && distDest > 0.3) {
+      const a=safetyAlert(ride,'long_stop','Parada longa inesperada durante a viagem (>3 min fora do destino).',lat,lng); if(a)alerts.push(a);
+    }
+    const w=stopWatch.get(ride.id);
+    if(moving===false&&distDest>0.3){
+      if(!w||haversineKm(lat,lng,w.lat,w.lng)>0.1) stopWatch.set(ride.id,{lat,lng,since:Date.now()});
+      else if(Date.now()-w.since>3*60000){ const a=safetyAlert(ride,'long_stop','Parada longa inesperada durante a viagem (>3 min fora do destino).',lat,lng); if(a)alerts.push(a); }
+    } else if(moving) stopWatch.delete(ride.id);
+    // Desvio grande: distância ao destino muito maior que a viagem restante esperada
+    // e longe da linha embarque->destino (aproximação por distância aos extremos).
+    const tripKm=haversineKm(ride.fromLat,ride.fromLng,ride.toLat,ride.toLng);
+    const offRoute=haversineKm(lat,lng,ride.fromLat,ride.fromLng)+distDest-tripKm;
+    if(offRoute>2.5&&distDest>1){ const a=safetyAlert(ride,'route_deviation','Desvio grande da rota esperada.',lat,lng); if(a)alerts.push(a); }
+  }
+  return alerts;
+}
+function sweepStaleDrivers(staleSec=30) {
+  const cutoff=new Date(Date.now()-staleSec*1000).toISOString();
+  const legacyCutoff=new Date(Date.now()-Math.max(180,staleSec)*1000).toISOString();
+  const stale=db.prepare("SELECT id FROM drivers WHERE online=1 AND ((lastHeartbeatAt IS NOT NULL AND lastHeartbeatAt<?) OR (lastHeartbeatAt IS NULL AND COALESCE(posUpdatedAt,onlineSince)<?))").all(cutoff,legacyCutoff);
+  for(const d of stale){
+    // Não derruba quem está em corrida ativa (GPS pode oscilar); só quem aguarda.
+    const busy=db.prepare("SELECT id FROM rides WHERE driverId=? AND status IN ('accepted','arrived','in_progress')").get(d.id);
+    if(!busy){ db.prepare('UPDATE drivers SET online=0, onlineSince=NULL WHERE id=?').run(d.id);
+      db.prepare('UPDATE driver_online_sessions SET endedAt=? WHERE driverId=? AND endedAt IS NULL').run(now(),d.id); }
+  }
+  return stale.length;
+}
+setInterval(()=>{ try{sweepStaleDrivers();}catch{} },15000).unref?.();
+setInterval(()=>{ try{runMatchingBatch();}catch{} },2000).unref?.();
 
+function queueInfo(driverId) {
+  const st=db.prepare('SELECT * FROM settings WHERE id=1').get();
+  const queue=db.prepare("SELECT id,name,queueJoinedAt FROM drivers WHERE queueJoinedAt IS NOT NULL AND online=1 ORDER BY queueJoinedAt").all();
+  const pos=queue.findIndex(d=>d.id===Number(driverId));
+  return { enabled:!!st.queueEnabled, zoneName:st.queueZoneName, lat:st.queueLat, lng:st.queueLng, radiusKm:st.queueRadiusKm,
+    size:queue.length, position: pos>=0?pos+1:null, queue:queue.map((d,i)=>({driverId:d.id,name:d.name,position:i+1,joinedAt:d.queueJoinedAt})) };
+}
 // Missão do motorista: X corridas concluídas hoje = bônus em crédito (1x/dia).
 function checkMission(driverId) {
   const s = db.prepare('SELECT * FROM settings WHERE id=1').get();
@@ -490,7 +705,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=8', '/app.js?v=8', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=9', '/app.js?v=9', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v5';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -503,6 +718,24 @@ const server = http.createServer(async (req, res) => {
       const png = viaIconPng(pathname.includes('512') ? 512 : 192);
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
       return res.end(png);
+    }
+    const mTrack = pathname.match(/^\/acompanhar\/([a-z0-9]+)$/);
+    if (method === 'GET' && mTrack) {
+      const ride = db.prepare('SELECT * FROM rides WHERE shareCode=?').get(mTrack[1]);
+      if (!ride || ['completed','cancelled'].includes(ride.status)) { res.writeHead(410, {'Content-Type':'text/html; charset=utf-8'}); return res.end('<h1>Via</h1><p>Este acompanhamento expirou (viagem encerrada).</p>'); }
+      const d = ride.driverId ? db.prepare('SELECT name,carModel,plate,lat,lng FROM drivers WHERE id=?').get(ride.driverId) : null;
+      res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache' });
+      return res.end(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Via — acompanhar viagem</title>
+        <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"><style>body{font-family:system-ui;margin:0}#map{height:72vh}.card{padding:16px}b{font-size:20px}</style></head>
+        <body><div id="map"></div><div class="card"><b>Viagem Via ao vivo</b><div id="info">Carregando…</div><p>${ride.fromLabel||''} → ${ride.toLabel||''}</p><p>${d?d.name+' • '+d.carModel+' • '+d.plate:'Procurando motorista'}</p></div>
+        <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script><script>
+        const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[${ride.fromLng},${ride.fromLat}],zoom:13,pitch:45});
+        let marker=null;
+        async function tick(){try{const r=await fetch('/api/share/${mTrack[1]}');const j=await r.json();
+          document.getElementById('info').textContent=j.error||('Status: '+j.status);
+          if(j.driver&&j.driver.lat!=null){if(!marker)marker=new maplibregl.Marker({color:'#16a34a'}).setLngLat([j.driver.lng,j.driver.lat]).addTo(map);else marker.setLngLat([j.driver.lng,j.driver.lat]);map.easeTo({center:[j.driver.lng,j.driver.lat]});}
+        }catch(e){}}
+        tick();setInterval(tick,3000);</script></body></html>`);
     }
     // ---- SSE tempo real: /api/events?role=passenger|driver|admin&id= ----
     if (method === 'GET' && pathname === '/api/events') {
@@ -596,8 +829,8 @@ const server = http.createServer(async (req, res) => {
       if (!d) return sendJson(res, 404, { error: 'Motorista não encontrado.' });
       if (b.online && d.status !== 'approved') return sendJson(res, 403, { error: 'Motorista precisa ser aprovado pelo admin para ficar online.' });
       const wasOnline = !!d.online;
-      db.prepare('UPDATE drivers SET online=?, lat=COALESCE(?, lat), lng=COALESCE(?, lng), heading=COALESCE(?, heading), speedKmh=COALESCE(?, speedKmh), posUpdatedAt=?, onlineSince=? WHERE id=?')
-        .run(b.online ? 1 : 0, b.lat ?? null, b.lng ?? null, b.heading ?? null, b.speedKmh ?? null, now(), b.online ? (wasOnline && d.onlineSince ? d.onlineSince : now()) : null, d.id);
+      db.prepare('UPDATE drivers SET online=?, lat=COALESCE(?, lat), lng=COALESCE(?, lng), heading=COALESCE(?, heading), speedKmh=COALESCE(?, speedKmh), posUpdatedAt=?, lastHeartbeatAt=?, onlineSince=? WHERE id=?')
+        .run(b.online ? 1 : 0, b.lat ?? null, b.lng ?? null, b.heading ?? null, b.speedKmh ?? null, now(), now(), b.online ? (wasOnline && d.onlineSince ? d.onlineSince : now()) : null, d.id);
       if (b.online && !wasOnline) db.prepare('INSERT INTO driver_online_sessions (driverId, startedAt) VALUES (?,?)').run(d.id, now());
       if (!b.online && wasOnline) db.prepare('UPDATE driver_online_sessions SET endedAt=? WHERE driverId=? AND endedAt IS NULL').run(now(), d.id);
       return sendJson(res, 200, { driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(d.id)) });
@@ -612,13 +845,14 @@ const server = http.createServer(async (req, res) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return sendJson(res, 400, { error: 'Posição inválida.' });
       let heading = b.heading != null && Number.isFinite(+b.heading) ? +b.heading : d.heading;
       if ((heading == null || b.heading == null) && d.lat != null && haversineKm(d.lat, d.lng, lat, lng) > 0.01) heading = Math.round(bearingDeg(d.lat, d.lng, lat, lng));
-      db.prepare('UPDATE drivers SET lat=?, lng=?, heading=?, speedKmh=?, posUpdatedAt=? WHERE id=?')
-        .run(lat, lng, heading ?? null, b.speedKmh != null ? +b.speedKmh : d.speedKmh, now(), d.id);
+      const safetyAlerts = checkRideSafety(d, lat, lng, b.speedKmh, b.stoppedForSec);
+      db.prepare('UPDATE drivers SET lat=?, lng=?, heading=?, speedKmh=?, posUpdatedAt=?, lastHeartbeatAt=? WHERE id=?')
+        .run(lat, lng, heading ?? null, b.speedKmh != null ? +b.speedKmh : d.speedKmh, now(), now(), d.id);
       const active = db.prepare("SELECT * FROM rides WHERE driverId=? AND status IN ('accepted','arrived','in_progress') ORDER BY id DESC").get(d.id);
       const posData = { driverId:d.id, rideId: active ? active.id : null, lat, lng, heading: heading ?? null, speedKmh: b.speedKmh ?? d.speedKmh, posUpdatedAt: now() };
       if (active) emitEvent('passenger', active.passengerId, 'position', posData);
       emitEvent('admin', null, 'position', posData);
-      return sendJson(res, 200, { ok:true, ...posData, activeRideId: active ? active.id : null });
+      return sendJson(res, 200, { ok:true, ...posData, activeRideId: active ? active.id : null, safetyAlerts });
     }
     const mGoal = pathname.match(/^\/api\/drivers\/(\d+)\/goal$/);
     if (method === 'POST' && mGoal) {
@@ -630,7 +864,9 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/demand/heatmap') {
       const pts = db.prepare("SELECT fromLat lat, fromLng lng, COUNT(*) weight FROM rides WHERE date(createdAt)>=date('now','-1 day') GROUP BY ROUND(fromLat,3), ROUND(fromLng,3) ORDER BY weight DESC LIMIT 100").all();
       const live = db.prepare("SELECT fromLat lat, fromLng lng, 2 weight FROM rides WHERE status IN ('requesting','offers')").all();
-      return sendJson(res, 200, { points:[...live, ...pts], surge: surgeInfo() });
+      const zones = surgeZones();
+      const forecast = db.prepare("SELECT CAST(strftime('%H',createdAt) AS INTEGER) hour, COUNT(*) rides FROM rides GROUP BY hour ORDER BY hour").all();
+      return sendJson(res, 200, { points:[...live, ...pts], zones, surge: surgeInfo(), forecastByHour: forecast });
     }
     // Cotação com preço dinâmico (mostra surge ANTES de confirmar).
     if (method === 'POST' && pathname === '/api/quote') {
@@ -638,7 +874,8 @@ const server = http.createServer(async (req, res) => {
       const stops = Array.isArray(b.stops) ? b.stops.slice(0,2).filter(x=>Number.isFinite(+x.lat)&&Number.isFinite(+x.lng)).map(x=>({lat:+x.lat,lng:+x.lng,label:x.label||'Parada'})) : [];
       const points = [{lat:+b.fromLat,lng:+b.fromLng}, ...stops, {lat:+b.toLat,lng:+b.toLng}];
       const route = await streetRouteMulti(points);
-      const surge = surgeInfo();
+      const surge = surgeInfo(+b.fromLat, +b.fromLng);
+      const etaF = etaFactorForHour();
       const categories = db.prepare('SELECT * FROM categories WHERE active=1 ORDER BY id').all().map(c => {
         const bd = priceBreakdown(route.distanceKm, c.id);
         const base = bd.fareCents;
@@ -646,7 +883,11 @@ const server = http.createServer(async (req, res) => {
         return { ...c, baseFareCents: base, fareCents: withSurge, surgeMultiplier: surge.multiplier,
           breakdown: { ...bd, surgeMultiplier: surge.multiplier, surgeCents: withSurge - base, totalCents: withSurge } };
       });
-      return sendJson(res, 200, { distanceKm:route.distanceKm, durationMin:route.durationMin, geometry:route.geometry, routeSource:route.source, surge, categories, stops });
+      const quoteToken = crypto.randomBytes(12).toString('hex');
+      const quoteExpiresAt = new Date(Date.now()+5*60000).toISOString();
+      db.prepare('INSERT INTO quotes (token,fromLat,fromLng,toLat,toLng,categoriesJson,surgeMultiplier,expiresAt,createdAt) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(quoteToken,+b.fromLat,+b.fromLng,+b.toLat,+b.toLng,JSON.stringify(categories.map(c=>({id:c.id,fareCents:c.fareCents,baseFareCents:c.baseFareCents}))),surge.multiplier,quoteExpiresAt,now());
+      return sendJson(res, 200, { distanceKm:route.distanceKm, durationMin:Math.max(1,Math.round(route.durationMin*etaF.factor)), rawDurationMin:route.durationMin, etaFactor:etaF, geometry:route.geometry, routeSource:route.source, surge, categories, stops, quoteToken, quoteExpiresAt, upfront:true });
     }
     const mRecharge = pathname.match(/^\/api\/drivers\/(\d+)\/recharge$/);
     if (method === 'POST' && mRecharge) {
@@ -779,7 +1020,13 @@ const server = http.createServer(async (req, res) => {
         avgRating: +Number(ratings.avg).toFixed(1), ratingsCount: ratings.n, history, rides,
         onlineHoursToday: +(onlineSecondsToday/3600).toFixed(2), onlineSecondsToday: Math.round(onlineSecondsToday),
         acceptanceRate: offersTotal ? Math.round(offersAccepted/offersTotal*100) : 100, offersTotal, offersAccepted,
-        goalCents: drv ? (drv.goalCents ?? 20000) : 20000, goalProgressPct: drv && drv.goalCents ? Math.min(100, Math.round(day/drv.goalCents*100)) : 0 });
+        goalCents: drv ? (drv.goalCents ?? 20000) : 20000, goalProgressPct: drv && drv.goalCents ? Math.min(100, Math.round(day/drv.goalCents*100)) : 0,
+        earningsPerOnlineHourCents: onlineSecondsToday>0 ? Math.round(day/(onlineSecondsToday/3600)) : 0,
+        weeklyReport: byDay, safetyScore: drv ? (drv.safetyScore ?? 100) : 100,
+        harshEvents: drv ? (drv.harshEvents||0) : 0, speedingEvents: drv ? (drv.speedingEvents||0) : 0,
+        tipsCents: db.prepare("SELECT COALESCE(SUM(tipCents),0) s FROM rides WHERE driverId=? AND status='completed'").get(id).s,
+        queue: queueInfo(id), forecastByHour: db.prepare("SELECT CAST(strftime('%H',createdAt) AS INTEGER) hour, COUNT(*) rides FROM rides GROUP BY hour ORDER BY hour").all(),
+        surgeZones: surgeZones() });
     }
     const mDrvNear = pathname.match(/^\/api\/drivers\/nearby$/);
     if (method === 'GET' && mDrvNear) {
@@ -797,23 +1044,32 @@ const server = http.createServer(async (req, res) => {
       if (p.blocked) return sendJson(res, 403, { error: 'Sua conta está bloqueada. Fale com o admin.' });
       const stops = Array.isArray(b.stops) ? b.stops.slice(0,2).filter(x=>Number.isFinite(+x.lat)&&Number.isFinite(+x.lng)).map(x=>({lat:+x.lat,lng:+x.lng,label:String(x.label||'Parada').slice(0,120)})) : [];
       const route = await streetRouteMulti([{lat:+b.fromLat,lng:+b.fromLng}, ...stops, {lat:+b.toLat,lng:+b.toLng}]);
-      const surge = surgeInfo();
-      const baseFare = Math.round(fareFor(route.distanceKm, toInt(b.categoryId, 1)) * surge.multiplier / 100);
+      let surge = surgeInfo(+b.fromLat, +b.fromLng);
+      let baseFare = Math.round(fareFor(route.distanceKm, toInt(b.categoryId, 1)) * surge.multiplier / 100);
+      let upfrontFare = null;
+      if (b.quoteToken) {
+        const q = db.prepare('SELECT * FROM quotes WHERE token=?').get(String(b.quoteToken));
+        if (q && new Date(q.expiresAt) > new Date()) {
+          const cats = JSON.parse(q.categoriesJson || '[]');
+          const locked = cats.find(c => Number(c.id) === toInt(b.categoryId, 1));
+          if (locked) { upfrontFare = locked.fareCents; baseFare = locked.fareCents; surge = { ...surge, multiplier: q.surgeMultiplier, locked:true }; }
+        }
+      }
       const coupon = couponFor(b.couponCode, 'passenger', p.id);
       const discount = discountFor(coupon, baseFare);
       const fare = Math.max(0, baseFare - discount);
       if ((b.payment || 'pix') === 'wallet' && (p.walletCents || 0) < fare) return sendJson(res, 402, { error: `Saldo Via insuficiente: precisa de ${BRL(fare)} e tem ${BRL(p.walletCents || 0)}. Recarregue a carteira.` });
       const code = String(Math.floor(1000 + Math.random() * 9000));
       const shareCode = crypto.randomBytes(4).toString('hex');
-      const r = db.prepare(`INSERT INTO rides (passengerId, categoryId, fromLat, fromLng, toLat, toLng, fromLabel, toLabel, distanceKm, durationMin, fareCents, suggestedFareCents, payment, status, boardingCode, couponCode, discountCents, thirdPartyName, thirdPartyPhone, shareCode, stopsJson, surgeMultiplier, createdAt, updatedAt)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'requesting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(p.id, toInt(b.categoryId, 1), +b.fromLat, +b.fromLng, +b.toLat, +b.toLng, b.fromLabel || '', b.toLabel || '', route.distanceKm, route.durationMin, fare, baseFare, b.payment || 'pix', code, coupon ? coupon.code : null, discount, b.thirdPartyName || null, b.thirdPartyPhone || null, shareCode, JSON.stringify(stops), surge.multiplier, now(), now());
+      const r = db.prepare(`INSERT INTO rides (passengerId, categoryId, fromLat, fromLng, toLat, toLng, fromLabel, toLabel, distanceKm, durationMin, fareCents, suggestedFareCents, payment, status, boardingCode, couponCode, discountCents, thirdPartyName, thirdPartyPhone, shareCode, stopsJson, surgeMultiplier, upfrontFareCents, etaFactorApplied, shareExpiresAt, createdAt, updatedAt)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'requesting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(p.id, toInt(b.categoryId, 1), +b.fromLat, +b.fromLng, +b.toLat, +b.toLng, b.fromLabel || '', b.toLabel || '', route.distanceKm, Math.max(1,Math.round(route.durationMin*etaFactorForHour().factor)), fare, baseFare, b.payment || 'pix', code, coupon ? coupon.code : null, discount, b.thirdPartyName || null, b.thirdPartyPhone || null, shareCode, JSON.stringify(stops), surge.multiplier, upfrontFare, etaFactorForHour().factor, new Date(Date.now()+6*3600000).toISOString(), now(), now());
       if (coupon) db.prepare("UPDATE coupons SET used=used+1, active=0 WHERE id=?").run(coupon.id);
       const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(Number(r.lastInsertRowid));
-      const dispatched = dispatchNearest(ride); // despacho automático p/ o mais próximo
+      const dispatched = b.deferDispatch ? null : dispatchNearest(ride); // matching por score; defer = entra no batch
       if (dispatched) notify('driver', dispatched.driverId, `Nova corrida #${ride.id}: ${BRL(ride.fareCents)} • ${ride.distanceKm.toFixed(1)} km`);
       emitRide(ride, 'ride');
-      return sendJson(res, 201, { ride, routeSource: route.source, dispatched, discountCents: discount, surge, stops, breakdown: { ...priceBreakdown(route.distanceKm, ride.categoryId), surgeMultiplier: surge.multiplier, discountCents: discount, totalCents: fare } });
+      return sendJson(res, 201, { ride, routeSource: route.source, dispatched, discountCents: discount, surge, upfrontFareCents: upfrontFare, shareUrl: '/acompanhar/' + shareCode, stops, breakdown: { ...priceBreakdown(route.distanceKm, ride.categoryId), surgeMultiplier: surge.multiplier, discountCents: discount, totalCents: fare } });
     }
     // Corrida agendada (fica como 'scheduled' até a hora; admin/motorista veem; ativar despacha)
     if (method === 'POST' && pathname === '/api/rides/schedule') {
@@ -841,6 +1097,8 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && mShare) {
       const ride = db.prepare('SELECT * FROM rides WHERE shareCode=?').get(mShare[1]);
       if (!ride) return sendJson(res, 404, { error: 'Link inválido.' });
+      if (['completed','cancelled'].includes(ride.status) || (ride.shareExpiresAt && new Date(ride.shareExpiresAt) < new Date()))
+        return sendJson(res, 410, { error: 'Este link de acompanhamento expirou (viagem encerrada).', expired:true, status:ride.status });
       const d = ride.driverId ? publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId)) : null;
       return sendJson(res, 200, { rideId: ride.id, status: ride.status, fareCents: ride.fareCents, distanceKm: ride.distanceKm, fromLabel: ride.fromLabel, toLabel: ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng, driver: d ? { name: d.name, carModel: d.carModel, plate: d.plate, lat:d.lat, lng:d.lng, heading:d.heading, posUpdatedAt:d.posUpdatedAt } : null });
     }
@@ -900,7 +1158,12 @@ const server = http.createServer(async (req, res) => {
         heading: eta ? eta.heading : (driverRow ? driverRow.heading : null),
         target, routeGeometry: eta ? eta.geometry : null, routeSource: eta ? eta.source : null,
         tripGeometry, leg: target ? target.kind : null,
-        progressPct, arrivalAt, serverNow: now()
+        progressPct, arrivalAt, serverNow: now(), etaFactor: eta ? eta.etaFactor : etaFactorForHour().factor,
+        arrivingAlert: !!(eta && eta.distanceM <= 300 && ride.status==='accepted'),
+        waitingSince: ride.arrivedAt || null,
+        waitingElapsedSec: ride.arrivedAt && ride.status==='arrived' ? Math.max(0,Math.round((Date.now()-new Date(ride.arrivedAt))/1000)) : null,
+        safetyAlerts: db.prepare('SELECT * FROM safety_alerts WHERE rideId=? ORDER BY id DESC LIMIT 10').all(ride.id),
+        shareUrl: '/acompanhar/' + ride.shareCode
       });
     }
     const mRide = pathname.match(/^\/api\/rides\/(\d+)$/);
@@ -932,6 +1195,14 @@ const server = http.createServer(async (req, res) => {
     const mOfferAccept = pathname.match(/^\/api\/offers\/(\d+)\/accept$/);
     if (method === 'POST' && mOfferAccept) {
       const offerId = +mOfferAccept[1];
+      const acceptBody = await readBody(req).catch(()=>({}));
+      if (acceptBody && acceptBody.idempotencyKey) {
+        const prev = db.prepare('SELECT * FROM offers WHERE id=?').get(offerId);
+        if (prev && prev.status==='accepted') {
+          const r0 = db.prepare('SELECT * FROM rides WHERE id=?').get(prev.rideId);
+          if (r0 && r0.driverId===prev.driverId) return sendJson(res, 200, { ride:r0, idempotent:true });
+        }
+      }
       try {
         db.exec('BEGIN IMMEDIATE');
         const offer = db.prepare('SELECT * FROM offers WHERE id=?').get(offerId);
@@ -999,7 +1270,12 @@ const server = http.createServer(async (req, res) => {
     // Concluir: abate tarifa + comissão do app do crédito do motorista
     const mComplete = pathname.match(/^\/api\/rides\/(\d+)\/complete$/);
     if (method === 'POST' && mComplete) {
+      const compBody = await readBody(req).catch(()=>({}));
       const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(+mComplete[1]);
+      if (ride && ride.status === 'completed') {
+        return sendJson(res, 200, { ride, idempotent:true, breakdown:{ fareCents:ride.fareCents, commissionCents:ride.commissionCents||0, waitingFeeCents:ride.waitingFeeCents||0, driverNetCents:ride.driverNetCents },
+          driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId)) });
+      }
       if (!ride || ride.status !== 'in_progress') return sendJson(res, 409, { error: 'Corrida não está em andamento.' });
       const s = db.prepare('SELECT * FROM settings WHERE id=1').get();
       // Espera no embarque: grátis nos primeiros minutos, depois por minuto.
@@ -1017,7 +1293,15 @@ const server = http.createServer(async (req, res) => {
       if (commission > 0) db.prepare("INSERT INTO transactions (driverId, kind, amountCents, label, createdAt) VALUES (?, 'commission', ?, ?, ?)").run(ride.driverId, commission, `Comissão do app corrida #${ride.id}`, now());
       if (ride.payment === 'wallet') db.prepare('UPDATE passengers SET walletCents=MAX(0, COALESCE(walletCents,0)-?) WHERE id=?').run(ride.fareCents, ride.passengerId);
       const driverNet = ride.fareCents - commission;
-      db.prepare("UPDATE rides SET status='completed', commissionCents=?, driverNetCents=?, completedAt=?, updatedAt=? WHERE id=?").run(commission, driverNet, now(), now(), ride.id);
+      const actualMin = ride.startedAt ? Math.max(0,(Date.now()-new Date(ride.startedAt))/60000) : null;
+      const compLat = compBody && Number.isFinite(+compBody.lat) ? +compBody.lat : null;
+      const compLng = compBody && Number.isFinite(+compBody.lng) ? +compBody.lng : null;
+      db.prepare("UPDATE rides SET status='completed', commissionCents=?, driverNetCents=?, completedAt=?, updatedAt=?, actualDurationMin=?, completedLat=?, completedLng=?, shareExpiresAt=? WHERE id=?")
+        .run(commission, driverNet, now(), now(), actualMin, compLat, compLng, now(), ride.id);
+      if (actualMin != null && actualMin >= 1 && ride.durationMin > 0)
+        db.prepare('INSERT INTO eta_samples (hour,estimatedMin,actualMin,createdAt) VALUES (?,?,?,?)').run(new Date().getHours(), ride.durationMin, actualMin, now());
+      if (compLat != null && compLng != null && haversineKm(compLat,compLng,ride.toLat,ride.toLng) > 1)
+        safetyAlert(ride,'early_end','Corrida encerrada longe do destino ('+haversineKm(compLat,compLng,ride.toLat,ride.toLng).toFixed(1)+' km).',compLat,compLng);
       notify('passenger', ride.passengerId, `Corrida #${ride.id} concluída. Avalie o motorista!`);
       const mission = checkMission(ride.driverId);
       const completedRide = db.prepare('SELECT * FROM rides WHERE id=?').get(ride.id);
@@ -1209,6 +1493,11 @@ const server = http.createServer(async (req, res) => {
           b.missionEnabled == null ? (cur.missionEnabled ?? 1) : (b.missionEnabled ? 1 : 0),
           Math.max(0, toInt(b.missionRides, cur.missionRides ?? 10)),
           Math.max(0, toInt(b.missionBonusCents, cur.missionBonusCents ?? 2000)));
+      db.prepare('UPDATE settings SET speedAlertKmh=?, queueEnabled=?, queueZoneName=?, queueLat=?, queueLng=?, queueRadiusKm=? WHERE id=1')
+        .run(Math.max(20,Math.min(160,toInt(b.speedAlertKmh, cur.speedAlertKmh ?? 80))), b.queueEnabled==null?(cur.queueEnabled??1):(b.queueEnabled?1:0),
+          String(b.queueZoneName ?? cur.queueZoneName ?? 'Centro de Boituva').slice(0,80),
+          Number(b.queueLat ?? cur.queueLat ?? -23.2833), Number(b.queueLng ?? cur.queueLng ?? -47.6722),
+          Math.max(0.2,Math.min(20,Number(b.queueRadiusKm ?? cur.queueRadiusKm ?? 1.5)||1.5)));
       if (b.adminPasswordNew) db.prepare('UPDATE settings SET adminPasswordHash=? WHERE id=1').run(hashPassword(b.adminPasswordNew));
       logAdmin('salvar-config', 'tarifa/comissão atualizadas');
       return sendJson(res, 200, { settings: publicSettings(db.prepare('SELECT * FROM settings WHERE id=1').get()) });
@@ -1264,7 +1553,7 @@ const server = http.createServer(async (req, res) => {
     }
     const mRecents = pathname.match(/^\/api\/passengers\/(\d+)\/recents$/);
     if (method === 'GET' && mRecents) {
-      const rows = db.prepare("SELECT toLabel label, toLat lat, toLng lng, MAX(createdAt) lastAt, COUNT(*) times FROM rides WHERE passengerId=? AND toLabel<>'' GROUP BY toLabel ORDER BY lastAt DESC LIMIT 8").all(+mRecents[1]);
+      const rows = db.prepare("SELECT toLabel label, toLat lat, toLng lng, MAX(createdAt) lastAt, COUNT(*) times FROM rides WHERE passengerId=? AND toLabel<>'' GROUP BY toLabel ORDER BY times DESC, lastAt DESC LIMIT 8").all(+mRecents[1]);
       return sendJson(res, 200, { recents: rows });
     }
     const mTrusted = pathname.match(/^\/api\/passengers\/(\d+)\/trusted-contacts$/);
@@ -1381,6 +1670,102 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok:true, audience, sent });
     }
 
+    // ---- v8: gorjeta / segurança / áudio / fila / heartbeat / operação ----
+    const mTip = pathname.match(/^\/api\/rides\/(\d+)\/tip$/);
+    if (method === 'POST' && mTip) {
+      const b = await readBody(req);
+      const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(+mTip[1]);
+      if (!ride || ride.status !== 'completed' || !ride.driverId) return sendJson(res, 409, { error: 'Gorjeta só após concluir a corrida.' });
+      const amount = toInt(b.amountCents);
+      if (amount <= 0) return sendJson(res, 400, { error: 'Valor da gorjeta inválido.' });
+      if ((b.method || ride.payment) === 'wallet') {
+        const pax = db.prepare('SELECT * FROM passengers WHERE id=?').get(ride.passengerId);
+        if ((pax.walletCents||0) < amount) return sendJson(res, 402, { error: 'Saldo Via insuficiente para a gorjeta.' });
+        db.prepare('UPDATE passengers SET walletCents=walletCents-? WHERE id=?').run(amount, ride.passengerId);
+      }
+      db.prepare('UPDATE rides SET tipCents=COALESCE(tipCents,0)+? WHERE id=?').run(amount, ride.id);
+      db.prepare('UPDATE drivers SET creditCents=creditCents+? WHERE id=?').run(amount, ride.driverId);
+      db.prepare("INSERT INTO transactions (driverId, kind, amountCents, label, createdAt) VALUES (?, 'tip', ?, ?, ?)").run(ride.driverId, amount, 'Gorjeta corrida #' + ride.id, now());
+      notify('driver', ride.driverId, `Você recebeu gorjeta de ${BRL(amount)} na corrida #${ride.id}.`);
+      return sendJson(res, 200, { ok:true, tipCents: db.prepare('SELECT tipCents FROM rides WHERE id=?').get(ride.id).tipCents, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId)) });
+    }
+    const mSafety = pathname.match(/^\/api\/rides\/(\d+)\/safety$/);
+    if (method === 'GET' && mSafety) {
+      const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(+mSafety[1]);
+      if (!ride) return sendJson(res, 404, { error: 'Corrida não encontrada.' });
+      const d = ride.driverId ? db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId) : null;
+      const pax = db.prepare('SELECT * FROM passengers WHERE id=?').get(ride.passengerId);
+      let trusted=[]; try{trusted=JSON.parse(pax.trustedContactsJson||'[]');}catch{}
+      return sendJson(res, 200, { rideId:ride.id, status:ride.status, boardingCode:ride.boardingCode,
+        shareUrl:'/acompanhar/'+ride.shareCode, emergency:[{label:'Polícia',number:'190'},{label:'SAMU',number:'192'}],
+        driver: d?{name:d.name,carModel:d.carModel,plate:d.plate,lat:d.lat,lng:d.lng}:null,
+        passenger:{name:pax.name}, fromLabel:ride.fromLabel, toLabel:ride.toLabel, trustedContacts:trusted,
+        alerts: db.prepare('SELECT * FROM safety_alerts WHERE rideId=? ORDER BY id DESC LIMIT 20').all(ride.id) });
+    }
+    const mAudio = pathname.match(/^\/api\/rides\/(\d+)\/audio-record$/);
+    if (method === 'POST' && mAudio) {
+      const b = await readBody(req);
+      const r = db.prepare('INSERT INTO audio_records (rideId,role,userId,durationSec,sizeBytes,storedLocally,note,createdAt) VALUES (?,?,?,?,?,1,?,?)')
+        .run(+mAudio[1], b.role||'passenger', toInt(b.userId), Number(b.durationSec||0), toInt(b.sizeBytes),
+          'Áudio gravado e guardado no aparelho (MediaRecorder). Metadado registrado; envio ao suporte requer storage — não fingimos upload.', now());
+      return sendJson(res, 201, { ok:true, id:Number(r.lastInsertRowid), storedLocally:true });
+    }
+    const mHeartbeat = pathname.match(/^\/api\/drivers\/(\d+)\/heartbeat$/);
+    if (method === 'POST' && mHeartbeat) {
+      const b = await readBody(req).catch(()=>({}));
+      const at = b.at && !isNaN(new Date(b.at)) ? new Date(b.at).toISOString() : now();
+      db.prepare('UPDATE drivers SET lastHeartbeatAt=? WHERE id=?').run(at, +mHeartbeat[1]);
+      const swept = sweepStaleDrivers(toInt(b.staleSec,30) || 30);
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(+mHeartbeat[1]);
+      return sendJson(res, 200, { ok:true, online: drv ? !!drv.online : false, lastHeartbeatAt: drv ? drv.lastHeartbeatAt : at, swept });
+    }
+    const mQueue = pathname.match(/^\/api\/drivers\/(\d+)\/queue$/);
+    if (method === 'GET' && mQueue) return sendJson(res, 200, queueInfo(+mQueue[1]));
+    if (method === 'POST' && mQueue) {
+      const b = await readBody(req);
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(+mQueue[1]);
+      if (!drv) return sendJson(res, 404, { error: 'Motorista não encontrado.' });
+      const st = db.prepare('SELECT * FROM settings WHERE id=1').get();
+      if (b.leave) { db.prepare('UPDATE drivers SET queueJoinedAt=NULL, queueZone=NULL WHERE id=?').run(drv.id); return sendJson(res, 200, queueInfo(drv.id)); }
+      if (!st.queueEnabled) return sendJson(res, 409, { error: 'Fila desativada pelo admin.' });
+      const lat = b.lat!=null?+b.lat:drv.lat, lng = b.lng!=null?+b.lng:drv.lng;
+      if (lat==null||lng==null||haversineKm(lat,lng,st.queueLat,st.queueLng)>st.queueRadiusKm)
+        return sendJson(res, 409, { error: `Você precisa estar na zona da fila (${st.queueZoneName}, raio ${st.queueRadiusKm} km).` });
+      if (!drv.queueJoinedAt) db.prepare('UPDATE drivers SET queueJoinedAt=?, queueZone=? WHERE id=?').run(now(), st.queueZoneName, drv.id);
+      return sendJson(res, 200, queueInfo(drv.id));
+    }
+    if (method === 'POST' && pathname === '/api/matching/run-batch') {
+      const b = await readBody(req).catch(()=>({}));
+      return sendJson(res, 200, { assigned: runMatchingBatch(b.rideIds) });
+    }
+    if (method === 'GET' && pathname === '/api/admin/operations') {
+      const byState = db.prepare("SELECT status, COUNT(*) c FROM rides GROUP BY status").all();
+      const match = db.prepare("SELECT AVG((julianday(o.createdAt)-julianday(r.createdAt))*86400) avgSec, COUNT(*) n FROM offers o JOIN rides r ON r.id=o.rideId WHERE o.kind IN ('dispatch','batch')").get();
+      const offersTot = db.prepare('SELECT COUNT(*) c FROM offers').get().c;
+      const offersAcc = db.prepare("SELECT COUNT(*) c FROM offers WHERE status='accepted'").get().c;
+      const canc = db.prepare("SELECT COUNT(*) c FROM rides WHERE status='cancelled'").get().c;
+      const fin = db.prepare("SELECT COUNT(*) c FROM rides WHERE status IN ('completed','cancelled')").get().c;
+      const etaErr = db.prepare("SELECT AVG(ABS(actualMin-estimatedMin)) errMin, COUNT(*) n FROM eta_samples").get();
+      return sendJson(res, 200, {
+        ridesByState: Object.fromEntries(byState.map(x=>[x.status,x.c])),
+        avgMatchSec: match.avgSec!=null?+Number(match.avgSec).toFixed(1):null, matches: match.n,
+        acceptanceRate: offersTot?Math.round(offersAcc/offersTot*100):100,
+        cancellationRate: fin?Math.round(canc/fin*100):0,
+        surgeZones: surgeZones(), etaFactor: etaFactorForHour(),
+        etaErrorMin: etaErr.errMin!=null?+Number(etaErr.errMin).toFixed(2):null, etaSamples: etaErr.n,
+        safetyAlerts: db.prepare('SELECT * FROM safety_alerts ORDER BY id DESC LIMIT 50').all(),
+        matchLog: db.prepare('SELECT * FROM match_log ORDER BY id DESC LIMIT 50').all(),
+        queue: queueInfo(0),
+        driversOnline: db.prepare("SELECT COUNT(*) c FROM drivers WHERE online=1").get().c,
+      });
+    }
+    if (method === 'POST' && pathname === '/api/admin/eta/sample') {
+      const b = await readBody(req); if (!requireAdmin(b)) return sendJson(res, 403, { error: 'Senha do admin incorreta.' });
+      const hour = Math.max(0,Math.min(23,toInt(b.hour,new Date().getHours())));
+      if (!(+b.estimatedMin>0)||!(+b.actualMin>0)) return sendJson(res, 400, { error: 'Informe estimatedMin e actualMin.' });
+      db.prepare('INSERT INTO eta_samples (hour,estimatedMin,actualMin,createdAt) VALUES (?,?,?,?)').run(hour,+b.estimatedMin,+b.actualMin,now());
+      return sendJson(res, 201, { ok:true, etaFactor: etaFactorForHour(hour) });
+    }
     if (method === 'GET') return serveStatic(req, res, pathname);
     res.writeHead(404); res.end('não encontrado');
   } catch (e) {
