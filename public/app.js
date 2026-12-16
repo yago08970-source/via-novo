@@ -124,6 +124,11 @@ function icon(name, cls) {
 
 function emptyState(iconName, text) { return '<div class="empty-state">' + icon(iconName) + '<p>' + text + '</p></div>'; }
 const STATUS_LABEL = { requesting:'Procurando motorista', searching:'Procurando motorista', offers:'Aguardando resposta', scheduled:'Agendada', accepted:'Motorista a caminho', arrived:'Motorista chegou', in_progress:'Em viagem', completed:'Concluída', cancelled:'Cancelada', pending:'Pendente', approved:'Aprovado', rejected:'Rejeitado', blocked:'Bloqueado' };
+const PAYMENT_LABEL = { pix:'Pix', cash:'Dinheiro', dinheiro:'Dinheiro', card:'Cartão', cartao:'Cartão', wallet:'Saldo Via' };
+const VEHICLE_LABEL = { carro:'Carro', moto:'Moto' };
+const statusLabel = st => STATUS_LABEL[st] || st || '—';
+const paymentLabel = p => PAYMENT_LABEL[p] || p || '—';
+const vehicleLabel = v => VEHICLE_LABEL[v] || v || 'Carro';
 function statusPill(status) {
   const cls = ['completed','approved'].includes(status) ? 'ok' : ['cancelled','rejected','blocked'].includes(status) ? 'bad' : ['in_progress','accepted','arrived'].includes(status) ? 'live' : 'pend';
   return '<span class="pill ' + cls + '">' + (STATUS_LABEL[status] || status) + '</span>';
@@ -331,17 +336,100 @@ async function drawOfferRoute(offer) {
     applyRouteState();
   }
 }
+
+// ---- v11: mapa nunca preto — loading visível, resize, fallback de estilo ----
+let mapLoadTimer = null, mapFallbackTried = false, mapStyleFallbackTried = false;
+function setMapLoading(on, msg) {
+  const el = $('map-loading'); if (!el) return;
+  el.classList.toggle('hidden', !on);
+  if (msg) { const t = el.querySelector('span:last-child'); if (t) t.textContent = msg; }
+}
+function resizeMapSoon() {
+  [60, 300].forEach(ms => setTimeout(() => {
+    try { if (map && map.resize) map.resize(); } catch {}
+    try { if (map && map.invalidateSize) map.invalidateSize(); } catch {}
+    try { if (adminMap && adminMap.resize) adminMap.resize(); } catch {}
+  }, ms));
+}
+window.addEventListener('resize', resizeMapSoon);
+window.addEventListener('orientationchange', resizeMapSoon);
+// O estilo dark do OpenFreeMap tem ruas quase pretas (#181818 sobre #0c0c0c):
+// clareia ruas/rótulos para o motorista enxergar o mapa de verdade.
+function brightenDarkMap(m) {
+  if (mapStyleNow !== 'dark') return;
+  const paint = [
+    ['background', 'background-color', '#151a20'],
+    ['water', 'fill-color', '#1c2836'],
+    ['building', 'fill-color', '#20262e'],
+    ['highway_minor', 'line-color', '#3d454f'],
+    ['highway_path', 'line-color', '#333b44'],
+    ['highway_major_inner', 'line-color', '#4d5764'],
+    ['highway_major_casing', 'line-color', 'rgba(130,140,152,.85)'],
+    ['highway_motorway_inner', 'line-color', '#5b6675'],
+    ['highway_motorway_casing', 'line-color', 'rgba(140,150,162,.9)'],
+    ['highway_major_subtle', 'line-color', '#454f5a'],
+    ['highway_motorway_subtle', 'line-color', '#454f5a'],
+    ['highway_name_other', 'text-color', '#aeb8c2'],
+    ['highway_name_motorway', 'text-color', '#c3ccd6'],
+    ['place_other', 'text-color', '#c9d2dc'],
+    ['place_suburb', 'text-color', '#c9d2dc'],
+    ['place_village', 'text-color', '#c9d2dc'],
+    ['place_town', 'text-color', '#dbe4ee'],
+    ['place_city', 'text-color', '#dbe4ee'],
+    ['place_city_large', 'text-color', '#eef3f9']
+  ];
+  paint.forEach(([layer, prop, val]) => { try { if (m.getLayer(layer)) m.setPaintProperty(layer, prop, val); } catch {} });
+}
+function armMapLoadWatchdog() {
+  clearTimeout(mapLoadTimer);
+  mapLoadTimer = setTimeout(() => {
+    if (mapReady) return;
+    if (mapEngine === 'maplibre' && mapStyleNow === 'dark' && !mapStyleFallbackTried) {
+      // Estilo escuro não renderizou: volta ao claro (ruas visíveis) sem travar.
+      mapStyleFallbackTried = true; mapStyleNow = 'light';
+      setMapLoading(true, 'Carregando mapa…');
+      try { map.setStyle(MAP_STYLE_LIGHT); } catch {}
+      armMapLoadWatchdog();
+      return;
+    }
+    if (!mapFallbackTried) { mapFallbackTried = true; setMapLoading(true, 'Carregando mapa…'); initLeafletFallback(); }
+  }, 8000);
+}
+function onMapStyleReady() {
+  mapReady = true;
+  clearTimeout(mapLoadTimer);
+  setMapLoading(false);
+  brightenDarkMap(map);
+  ensureMapLayers(map);
+  resizeMapSoon();
+}
 function initMap() {
+  setMapLoading(true, 'Carregando mapa…');
   if (!window.maplibregl) { initLeafletFallback(); return; } // CDN indisponível: volta ao 2D.
   mapEngine = 'maplibre';
-  map = new maplibregl.Map({
-    container: 'map', style: MAP_STYLE_LIGHT, center: BOITUVA_LNGLAT, zoom: 14.5,
-    pitch: MAP_PITCH_3D, bearing: 0, maxPitch: 75,
-    attributionControl: { compact: true }, dragRotate: true, touchPitch: true
-  });
+  // Estilo certo desde o primeiro frame (motorista = escuro): sem troca de
+  // estilo durante o load, que deixava o canvas preto no celular.
+  const seg = location.pathname.split('/').filter(Boolean)[0];
+  mapStyleNow = seg === 'motorista' ? 'dark' : 'light';
+  try {
+    map = new maplibregl.Map({
+      container: 'map', style: mapStyleNow === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT,
+      center: BOITUVA_LNGLAT, zoom: 14.5,
+      pitch: MAP_PITCH_3D, bearing: 0, maxPitch: 75,
+      attributionControl: { compact: true }, dragRotate: true, touchPitch: true
+    });
+  } catch (e) { initLeafletFallback(); return; } // WebGL indisponível: mapa 2D visível.
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-  map.on('load', () => { mapReady = true; ensureMapLayers(map); });
-  map.on('style.load', () => { mapReady = true; ensureMapLayers(map); });
+  map.on('load', onMapStyleReady);
+  map.on('style.load', onMapStyleReady);
+  map.on('error', () => {
+    if (mapReady) return;
+    if (mapStyleNow === 'dark' && !mapStyleFallbackTried) {
+      mapStyleFallbackTried = true; mapStyleNow = 'light';
+      try { map.setStyle(MAP_STYLE_LIGHT); } catch {}
+    } else if (!mapFallbackTried) { mapFallbackTried = true; initLeafletFallback(); }
+  });
+  armMapLoadWatchdog();
   map.on('dragstart', () => { if (followCar && rideId) { followCar = false; updateFollowBtn(); } });
   map.on('click', e => {
     const { lat, lng } = e.lngLat;
@@ -391,7 +479,7 @@ async function drawRoute() {
 // Liga/desliga o 3D e aponta o mapa para o norte — botões no canto do mapa.
 function toggleMap3D() {
   mapIs3D = !mapIs3D;
-  const btn = $('map-3d-btn'); if (btn) btn.innerHTML = icon('map') + '<span>' + (mapIs3D ? '3D' : '2D') + '</span>';
+  const btn = $('map-3d-btn'); if (btn) { btn.innerHTML = icon('map') + '<span>' + (mapIs3D ? '3D' : '2D') + '</span>'; btn.setAttribute('aria-pressed', String(mapIs3D)); }
   if (map && map.easeTo) map.easeTo({ pitch: mapIs3D ? MAP_PITCH_3D : 0, duration: 700 });
   toast(mapIs3D ? 'Mapa 3D ativado.' : 'Mapa 2D (de cima).');
 }
@@ -402,13 +490,21 @@ function resetMapNorth() {
 // Estilo escuro no lado do motorista, claro nos demais.
 function setMapStyleForRole(r) {
   const want = r === 'driver' ? 'dark' : 'light';
-  if (!map || !map.setStyle || mapStyleNow === want) return;
+  if (!map || !map.setStyle || mapStyleNow === want) { resizeMapSoon(); return; }
   mapStyleNow = want;
+  mapReady = false;
+  setMapLoading(true, 'Carregando mapa…');
   map.setStyle(want === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT);
+  armMapLoadWatchdog();
+  resizeMapSoon();
 }
 // Fallback 2D (Leaflet) — só se o CDN do MapLibre não carregar. O mapa nunca fica em branco.
+let leafletInitStarted = false;
 function initLeafletFallback() {
+  if (leafletInitStarted) return;
+  leafletInitStarted = true;
   mapEngine = 'leaflet';
+  setMapLoading(true, 'Carregando mapa…');
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
   document.head.appendChild(css);
@@ -422,11 +518,13 @@ function initLeafletFallback() {
       else setTo(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
     });
     mapReady = true;
+    setMapLoading(false);
+    resizeMapSoon();
     applyRouteState();
     const btn = $('map-3d-btn'); if (btn) btn.style.display = 'none';
     toast('Mapa 3D indisponível no momento — usando mapa 2D.');
   };
-  s.onerror = () => { $('map').innerHTML = '<p class="mut" style="padding:16px">Não foi possível carregar o mapa. Verifique a conexão e recarregue.</p>'; };
+  s.onerror = () => { setMapLoading(false); $('map').innerHTML = '<p class="mut" style="padding:16px">Não foi possível carregar o mapa. Verifique a conexão e recarregue.</p>'; };
   document.head.appendChild(s);
   // Versões Leaflet das funções do mapa (substituem as do MapLibre).
   setFrom = function (lat, lng, label) {
@@ -569,8 +667,8 @@ async function loadPaxHistory() {
   try {
     const rides = await api(`/api/passengers/${passenger.id}/rides`);
     const scheduled = rides.filter(r => r.status === 'scheduled' || (r.scheduledFor && ['requesting', 'searching'].includes(r.status)));
-    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">Corrida #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
-    $('pax-history').innerHTML = rides.map(r => `<div class="card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
+    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">Corrida #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : statusLabel(r.status)} • ${BRL(r.fareCents)}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
+    $('pax-history').innerHTML = rides.map(r => `<div class="card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${paymentLabel(r.payment)}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
   } catch {}
 }
 async function showReceipt(id) {
@@ -578,7 +676,7 @@ async function showReceipt(id) {
     const rc = await api(`/api/rides/${id}/receipt`);
     const r = rc.ride;
     toast('Comprovante #' + id);
-    $('pax-history').innerHTML = `<div class="card"><b>Comprovante — Corrida #${r.id}</b><br>Categoria: ${rc.category ? rc.category.name : ''}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br>Distância: ${r.distanceKm.toFixed(1)} km • Duração: ${r.durationMin} min<br>Tarifa: ${BRL(r.suggestedFareCents)}<br>Desconto (cupom): −${BRL(rc.discountCents)}<br>Comissão do app: ${BRL(rc.commissionCents)}<br><b>Total: ${BRL(r.fareCents)}</b> • Pagamento: ${r.payment}<br>Status: ${r.status}<br><button class="btn" onclick="window.print()">Imprimir</button> <button class="btn" onclick="loadPaxHistory()">Voltar</button></div>` + $('pax-history').innerHTML;
+    $('pax-history').innerHTML = `<div class="card"><b>Comprovante — Corrida #${r.id}</b><br>Categoria: ${rc.category ? rc.category.name : ''}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br>Distância: ${r.distanceKm.toFixed(1)} km • Duração: ${r.durationMin} min<br>Tarifa: ${BRL(r.suggestedFareCents)}<br>Desconto (cupom): −${BRL(rc.discountCents)}<br>Comissão do app: ${BRL(rc.commissionCents)}<br><b>Total: ${BRL(r.fareCents)}</b> • Pagamento: ${paymentLabel(r.payment)}<br>Status: ${statusLabel(r.status)}<br><button class="btn" onclick="window.print()">Imprimir</button> <button class="btn" onclick="loadPaxHistory()">Voltar</button></div>` + $('pax-history').innerHTML;
   } catch (e) { toast(e.message); }
 }
 async function loadPaxNotif() {
@@ -613,7 +711,7 @@ async function shareRide() {
   try {
     const data = await api(`/api/rides/${rideId}`);
     const link = location.origin + '/acompanhar/' + data.ride.shareCode;
-    $('share-out').innerHTML = `Link: <a href="${link}" target="_blank">${link}</a> — ${data.ride.status} • ${BRL(data.ride.fareCents)}`;
+    $('share-out').innerHTML = `Link: <a href="${link}" target="_blank">${link}</a> — ${statusLabel(data.ride.status)} • ${BRL(data.ride.fareCents)}`;
     if (navigator.clipboard) navigator.clipboard.writeText('Acompanhe minha viagem Via: ' + link).catch(() => {});
     toast('Link de compartilhamento copiado!');
   } catch (e) { toast(e.message); }
@@ -761,7 +859,7 @@ function renderPassengerRide(data) {
   const { ride, offers, messages } = data;
   const box = $('pax-status');
   const counters = offers.filter(o => o.kind === 'counteroffer' && o.status === 'pending');
-  let html = timelineHtml(ride) + `<div class="card">Corrida #${ride.id} • <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km • ${ride.payment}${ride.surgeMultiplier > 100 ? ' • dinâmico ' + (ride.surgeMultiplier / 100).toFixed(2).replace('.', ',') + 'x' : ''}</div>`;
+  let html = timelineHtml(ride) + `<div class="card">Corrida #${ride.id} • <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km • ${paymentLabel(ride.payment)}${ride.surgeMultiplier > 100 ? ' • dinâmico ' + (ride.surgeMultiplier / 100).toFixed(2).replace('.', ',') + 'x' : ''}</div>`;
   if (counters.length) html += counters.map(o => `<div class="card">Contraproposta de <b>${o.driverName}</b> (${o.carModel} • ${o.plate}): <b>${BRL(o.fareCents)}</b><br><button class="btn green" onclick="acceptOffer(${o.id})">Aceitar ${BRL(o.fareCents)}</button></div>`).join('');
   if (ride.driverId && ['accepted', 'arrived', 'in_progress'].includes(ride.status)) {
     const d = overview.drivers.find(x => x.id === ride.driverId);
@@ -826,12 +924,13 @@ function applyDriver() {
     return;
   }
   $('drv-auth').classList.add('hidden'); $('drv-main').classList.remove('hidden');
-  $('drv-name').textContent = driver.name + ' • ' + driver.carModel + ' • ' + driver.plate + ' • ' + driver.status + (driver.identityVerified ? ' • identidade verificada' : '');
+  $('drv-name').textContent = driver.name;
+  if ($('drv-sub')) $('drv-sub').textContent = [driver.carModel, driver.plate, statusLabel(driver.status), driver.identityVerified ? 'identidade verificada' : null].filter(Boolean).join(' • ');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
   $('online-btn').textContent = driver.online ? 'Você está online — ficar offline' : 'Ficar online';
   if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
-  if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${driver.status}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
-  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${driver.vehicleType || 'carro'}`;
+  if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${statusLabel(driver.status)}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
+  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${vehicleLabel(driver.vehicleType)}`;
   fillDriverSettingsUI(); renderDriverDocs();
   loadEarnings(); loadDrvNotif(); loadDrvSupport();
   if (driver.online) startGpsWatch();
@@ -922,7 +1021,7 @@ function renderDriverOffers(offers) {
       <div class="offer-chips">
         <span class="chip-stat">${icon('map')} Viagem ${o.distanceKm.toFixed(1).replace('.', ',')} km</span>
         <span class="chip-stat">${icon('clock')} ~${o.durationMin} min</span>
-        <span class="chip-stat">${icon('cash')} ${o.payment}</span>
+        <span class="chip-stat">${icon('cash')} ${paymentLabel(o.payment)}</span>
         ${o.assistanceFlag ? '<span class="chip-stat">' + icon('shield') + ' ' + o.assistanceFlag + '</span>' : ''}
         ${o.riskLevel === 'alto' ? '<span class="chip-stat">Risco alto — confira o código</span>' : ''}
       </div>
@@ -1021,7 +1120,7 @@ async function refreshAdmin() {
 async function loadAdminReports() {
   try {
     const r = await api('/api/admin/reports');
-    $('admin-reports').innerHTML = `<div class="card">Por dia: ${r.byDay.map(d => `${d.d}: ${d.rides} corridas • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por pagamento: ${r.byPayment.map(d => `${d.payment}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por categoria: ${r.byCategory.map(d => `${d.category}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div>`;
+    $('admin-reports').innerHTML = `<div class="card">Por dia: ${r.byDay.map(d => `${d.d}: ${d.rides} corridas • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por pagamento: ${r.byPayment.map(d => `${paymentLabel(d.payment)}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div><div class="card">Por categoria: ${r.byCategory.map(d => `${d.category}: ${d.rides} • ${BRL(d.revenue)}`).join(' | ') || 'sem dados'}</div>`;
     renderAdminDayCharts(r.byDay || []);
     renderAdminStatusChart();
   } catch {}
@@ -1306,7 +1405,7 @@ function ensureCarMarker(lat, lng, heading) {
   return carAnim;
 }
 function hideCarMarker() { if (carAnim) { if (carAnim.raf) cancelAnimationFrame(carAnim.raf); carAnim.marker.remove(); carAnim = null; } }
-function updateFollowBtn() { const b = $('map-follow-btn'); if (b) { b.classList.toggle('active', followCar); b.innerHTML = icon('target') + '<span>' + (followCar ? 'Seguindo' : 'Seguir') + '</span>'; } }
+function updateFollowBtn() { const b = $('map-follow-btn'); if (b) { b.classList.toggle('active', followCar); b.innerHTML = icon('target') + '<span>' + (followCar ? 'Seguindo' : 'Seguir') + '</span>'; b.setAttribute('aria-pressed', String(followCar)); b.title = followCar ? 'Seguindo o carro — toque para parar de seguir' : 'Seguir o carro durante a corrida'; } }
 function toggleFollowCar() {
   followCar = !followCar; updateFollowBtn();
   toast(followCar ? 'Câmera seguindo o carro.' : 'Câmera livre — arraste o mapa à vontade.');
@@ -1318,7 +1417,7 @@ function followCamera(lat, lng, heading) {
 }
 async function toggleHeatmap() {
   heatOn = !heatOn;
-  const btn = $('map-heat-btn'); if (btn) btn.classList.toggle('active', heatOn);
+  const btn = $('map-heat-btn'); if (btn) { btn.classList.toggle('active', heatOn); btn.setAttribute('aria-pressed', String(heatOn)); }
   if (!map || !map.getSource || !map.getSource('via-heat')) return;
   if (!heatOn) { map.getSource('via-heat').setData({ type: 'FeatureCollection', features: [] }); return; }
   try {
@@ -1528,7 +1627,7 @@ function syncAppShell() {
     (appMode === 'driver' && drvTab === 'offers'));
   $('map-wrap').classList.toggle('hidden', !showMap);
   setMapStyleForRole(appMode);
-  if (showMap && map && map.resize) setTimeout(() => { try { map.resize(); } catch {} }, 60);
+  if (showMap) resizeMapSoon();
   // SSE do papel logado
   if (authNeeded) disconnectSSE();
   else if (appMode === 'passenger') connectSSE('passenger', passenger.id);
@@ -1897,7 +1996,7 @@ function renderAdminDrivers() {
   const q = ($('admin-drivers-search') ? $('admin-drivers-search').value : '').toLowerCase();
   const list = overview.drivers.filter(d => !q ||
     [d.name, d.plate, d.phone, d.email, d.carModel].join(' ').toLowerCase().includes(q));
-  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${d.status}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${d.vehicleType || 'carro'} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
+  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${statusLabel(d.status)}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${vehicleLabel(d.vehicleType)} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
       ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
       <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
       <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
@@ -1926,7 +2025,7 @@ function renderAdminRides() {
           ${onlineDrivers.map(d => `<option value="${d.id}">${d.name} • ${d.carModel} • ${d.plate}</option>`).join('') || '<option value="">Nenhum motorista online</option>'}
         </select>
         <button class="btn green" onclick="dispatchManual(${r.id})">Despachar manualmente</button></div>` : '';
-    return `<div class="card admin-ride-card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br><div class="ride-route-line">${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? 'Estornada: ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
+    return `<div class="card admin-ride-card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${paymentLabel(r.payment)}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br><div class="ride-route-line">${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? 'Estornada: ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
   }).join('') || '<p class="mut">Nenhuma corrida encontrada.</p>';
 }
 async function dispatchManual(rideId_) {
@@ -2632,6 +2731,9 @@ async function downloadAdminBackup(format){try{
 // ---- splash + onboarding + injeção de UI v10 ----
 function viaOnboarding(){const key='via_onboarded_'+(appMode||'entry');
   if(localStorage.getItem(key))return;
+  // Quem já está trabalhando (online ou em corrida) nunca fica preso no onboarding.
+  if((driver&&driver.online)||rideId){localStorage.setItem(key,'1');return;}
+  if(document.querySelector('.via-onboard'))return;
   const steps=appMode==='driver'
     ?[['Fique online','Toque no botão grande e apareça no mapa para receber corridas perto de você.'],
       ['Aceite sobre o mapa','A oferta sobe com valor, tempo e contagem. Aceitar ou recusar em um toque.'],
@@ -2644,19 +2746,27 @@ function viaOnboarding(){const key='via_onboarded_'+(appMode||'entry');
     '<div class="onboard-dots">'+steps.map((_,j)=>'<span class="'+(j===i?'on':'')+'"></span>').join('')+'</div>'+
     '<button class="btn primary big" id="onboard-next">'+(i===steps.length-1?'Começar':'Continuar')+'</button>'+
     '<button class="btn ghost" id="onboard-skip">Pular</button></div>';
-    ov.querySelector('#onboard-next').onclick=()=>{i++;if(i>=steps.length){localStorage.setItem(key,'1');ov.remove();}else render();};
-    ov.querySelector('#onboard-skip').onclick=()=>{localStorage.setItem(key,'1');ov.remove();};};
+    const close=()=>{localStorage.setItem(key,'1');ov.remove();document.body.classList.remove('via-onboarding');resizeMapSoon();};
+    ov.querySelector('#onboard-next').onclick=()=>{i++;if(i>=steps.length)close();else render();};
+    ov.querySelector('#onboard-skip').onclick=close;};
+  document.body.classList.add('via-onboarding');
   render();document.body.appendChild(ov);}
 function injectViaV10(){
   if(localStorage.getItem('via_theme')==='dark')document.body.classList.add('via-dark');
   const splash=document.createElement('div');splash.className='via-splash';splash.innerHTML='<div class="splash-logo">V</div><b>Via</b>';
-  document.body.appendChild(splash);setTimeout(()=>{splash.classList.add('hide');setTimeout(()=>splash.remove(),450);viaOnboarding();},650);
+  document.body.appendChild(splash);
+  let splashDone=false;
+  const dismissSplash=()=>{if(splashDone)return;splashDone=true;splash.classList.add('hide');
+    setTimeout(()=>{splash.remove();resizeMapSoon();viaOnboarding();},350);};
+  splash.addEventListener('click',dismissSplash);
+  setTimeout(dismissSplash,900); // splash some sozinho em ~1s, nunca trava a tela
   // barra de ferramentas (idioma/tema/assistente/entregas)
   const tools=document.createElement('div');tools.className='via-tools';
   tools.innerHTML='<select id="via-lang-select" aria-label="Idioma" onchange="setViaLang(this.value)">'+
     '<option value="pt">PT</option><option value="en">EN</option><option value="es">ES</option></select>'+
     '<button type="button" onclick="toggleViaTheme()" aria-label="Alternar tema">'+icon('compass')+'</button>';
-  document.body.appendChild(tools);
+  const topbar=$('app-topbar');const topSwitch=topbar?topbar.querySelector('.top-switch'):null;
+  if(topbar&&topSwitch)topbar.insertBefore(tools,topSwitch);else document.body.appendChild(tools);
   const fab=document.createElement('button');fab.className='via-assist-fab';fab.type='button';
   fab.innerHTML=icon('chat')+'<span>'+t10('assistant')+'</span>';fab.onclick=()=>toggleAssistant();
   document.body.appendChild(fab);
@@ -2687,6 +2797,7 @@ function injectViaV10(){
   paxBox.innerHTML='<h3>'+t10('loyalty')+'</h3><div id="via-loyalty"><p class="mut">Entre para ver seus pontos.</p></div>'+
     '<div class="row"><label class="btn file-btn">Foto de perfil<input type="file" accept="image/*" hidden onchange="uploadAvatar(\'passenger\',this)"></label>'+
     '<button class="btn" onclick="openDelivery()">'+t10('delivery')+'</button>'+
+    '<button class="btn" onclick="toggleAssistant(true)">'+t10('assistant')+'</button>'+
     '<button class="btn" onclick="startViaCall()">'+t10('call')+'</button></div>';
   if(paxAccount)paxAccount.appendChild(paxBox);
   const drvAccount=$('drv-vehicle')?.parentElement;
@@ -2695,6 +2806,7 @@ function injectViaV10(){
     '<label class="btn file-btn">Foto de perfil<input type="file" accept="image/*" hidden onchange="uploadAvatar(\'driver\',this)"></label>'+
     '<label class="btn file-btn">Foto do veículo<input type="file" accept="image/*" hidden onchange="uploadVehiclePhoto(this)"></label></div>'+
     '<label class="switch-row"><span>Veículo elétrico (selo + CO₂ menor)</span><input id="via-electric" type="checkbox" '+(driver&&driver.electric?'checked':'')+' onchange="saveElectricVehicle()"></label>'+
+    '<button class="btn" onclick="toggleAssistant(true)">'+t10('assistant')+'</button> '+
     '<button class="btn" onclick="startViaCall()">'+t10('call')+'</button> '+
     '<button class="btn red" onclick="endViaCall()">Encerrar ligação</button>';
   if(drvAccount)drvAccount.appendChild(drvBox);

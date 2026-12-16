@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS assistant_logs (id INTEGER PRIMARY KEY AUTOINCREMENT,
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='10.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='11.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -979,7 +979,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=11', '/app.js?v=11', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=12', '/app.js?v=12', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v10';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"

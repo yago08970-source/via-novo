@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=11">
+<link rel="stylesheet" href="/styles.css?v=12">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -65,11 +65,12 @@
 <main id="app-main">
   <div class="map-wrap" id="map-wrap">
     <div id="map"></div>
+    <div id="map-loading" class="map-loading" role="status" aria-live="polite"><span class="map-spinner" aria-hidden="true"></span><span>Carregando mapa…</span></div>
     <div class="map-controls">
-      <button id="map-3d-btn" class="map-ctl" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>3D</span></button>
-      <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg><span>Norte</span></button>
-      <button id="map-follow-btn" class="map-ctl active" onclick="toggleFollowCar()" title="Câmera segue o carro durante a corrida"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg><span>Seguir</span></button>
-      <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5.5 4.6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4 2.5-5.5.4 1.2 1.2 2.2 2.5 2.7C11 7.6 11.4 5.2 12 3z"/></svg><span>Demanda</span></button>
+      <button id="map-3d-btn" class="map-ctl map-ctl-text" onclick="toggleMap3D()" title="Alternar entre mapa 3D e 2D" aria-label="Alternar entre mapa 3D e 2D" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>3D</span></button>
+      <button id="map-north-btn" class="map-ctl" onclick="resetMapNorth()" title="Apontar o mapa para o norte" aria-label="Apontar o mapa para o norte"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg><span>Norte</span></button>
+      <button id="map-follow-btn" class="map-ctl active" onclick="toggleFollowCar()" title="Câmera segue o carro durante a corrida" aria-label="Câmera segue o carro durante a corrida" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg><span>Seguir</span></button>
+      <button id="map-heat-btn" class="map-ctl" onclick="toggleHeatmap()" title="Mostrar onde há mais pedidos (demanda)" aria-label="Mostrar demanda no mapa" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5.5 4.6 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4 2.5-5.5.4 1.2 1.2 2.2 2.5 2.7C11 7.6 11.4 5.2 12 3z"/></svg><span>Demanda</span></button>
     </div>
     <div id="offline-banner" class="offline-banner hidden"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/><path d="M3 3l18 18"/></svg><span>Sem conexão — o mapa e a corrida voltam quando a internet voltar.</div>
     <div class="where-bar" id="where-bar">
@@ -361,7 +362,7 @@
     <div id="drv-main" class="hidden">
       <!-- Início -->
       <div class="subpane" data-dpane="offers">
-        <div class="row between"><b id="drv-name"></b><span id="drv-credit" class="pill ok"></span></div>
+        <div class="row between drv-head"><div class="grow drv-head-text"><b id="drv-name"></b><div class="mut drv-sub" id="drv-sub"></div></div><span id="drv-credit" class="pill ok"></span></div>
         <div class="row">
           <button id="online-btn" class="btn green big online-big" onclick="toggleOnline()">Ficar online</button>
         </div>
@@ -696,6 +697,6 @@
 
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=11"></script>
+<script src="/app.js?v=12"></script>
 </body>
 </html>

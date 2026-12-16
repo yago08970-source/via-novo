@@ -32,11 +32,11 @@ check('zero alert() e zero emoji de UI', !appJs.includes('alert(') && !/[\u{1F30
 check('escHtml anti-XSS nos templates', appJs.includes('const escHtml') && appJs.includes('escHtml(r.fromLabel)'));
 check('animações/skeleton/reduced-motion', styles.includes('@keyframes viaSheetIn') && styles.includes('.skeleton') && styles.includes('prefers-reduced-motion'));
 check('shortcuts PWA passageiro/motorista', manifestP.shortcuts?.length >= 2 && manifestD.shortcuts?.length >= 2);
-check('assets v11 / SW via-v10', indexHtml.includes('/app.js?v=11') && sw.includes("const CACHE = 'via-v10'"));
+check('assets v12 / SW via-v11', indexHtml.includes('/app.js?v=12') && sw.includes("const CACHE = 'via-v11'"));
 
 // saúde e validação
 let health = await api('/api/health');
-check('health com versão/uptime/db', health.status === 200 && health.ok && health.version === '10.0.0' && health.db === 'ok' && typeof health.uptimeSec === 'number');
+check('health com versão/uptime/db', health.status === 200 && health.ok && health.version === '11.0.0' && health.db === 'ok' && typeof health.uptimeSec === 'number');
 let badJson = await api('/api/quote', 'POST', null, '{quebrado');
 check('JSON inválido retorna 400 (não silencia)', badJson.status === 400 && /JSON/.test(badJson.error || ''));
 let badCoord = await api('/api/quote', 'POST', { fromLat: 999, fromLng: 0, toLat: 0, toLng: 0 });
@@ -146,7 +146,7 @@ check('categoria admin responde', cat.status === 200 && cat.categories.some(c =>
 // apps + vazamento
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 com assets v11', r.status === 200 && t.includes('/app.js?v=11'));
+  check(path + ' 200 com assets v12', r.status === 200 && t.includes('/app.js?v=12'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));

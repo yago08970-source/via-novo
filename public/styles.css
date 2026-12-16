@@ -844,3 +844,77 @@ body.via-dark .mut{color:#a8b3ab!important}body.via-dark .assist-msg.bot{backgro
 body.via-dark .bottomnav{background:rgba(13,18,15,.96);color:#f3f6f4}
 @media(max-width:640px){.funnel{grid-template-columns:repeat(3,1fr)}.via-assist-fab span{display:none}.via-assist-fab{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ============================================================
+   v11 — CORREÇÃO da tela do motorista (print real do usuário)
+   Escala de z-index: mapa 1 · controles/badge 500 · sheet 600
+   · topbar 1000 · bottomnav 1500 · overlay corrida 1600
+   · assistente 3700 · modal 3800 · onboarding 3900 · splash 4000
+   · toast 4100. Nada de véu escuro sobre o mapa, nada cortado
+   pelo sheet/nav, nada flutuando sobre a navegação inferior.
+   ============================================================ */
+/* Mapa nunca preto: fundo neutro + loading visível */
+.map-wrap{background:#dfe7ee}
+body.driver-mode .map-wrap{background:#1a2129}
+#map{background:inherit}
+.map-loading{position:absolute;inset:0;z-index:450;display:flex;flex-direction:column;gap:12px;
+  align-items:center;justify-content:center;background:rgba(223,231,238,.88);color:#33414f;
+  font-weight:700;font-size:14.5px;pointer-events:none}
+body.driver-mode .map-loading{background:rgba(26,33,41,.88);color:#d7e0ea}
+.map-loading.hidden{display:none!important}
+.map-spinner{width:34px;height:34px;border-radius:50%;border:3.5px solid rgba(22,163,74,.25);
+  border-top-color:var(--green);animation:viaSpin .8s linear infinite}
+@keyframes viaSpin{to{transform:rotate(360deg)}}
+/* Controles do mapa: círculos pequenos 44px, só ícone (estilo Uber) */
+.map-controls{right:12px;top:12px;gap:8px}
+.map-ctl{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;gap:0}
+.map-ctl .ic{width:20px;height:20px}
+.map-ctl span{display:none}
+.map-ctl-text span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.02em}
+.map-ctl-text .ic{display:none}
+body.mode-passenger:not(.auth-needed) .map-controls{top:76px}
+@media (max-width:760px){.map-controls{top:12px}body.mode-passenger:not(.auth-needed) .map-controls{top:76px}}
+/* Badge: fora do caminho — some no motorista, no mobile e com onboarding */
+body.driver-mode .map-badge{display:none}
+body.via-onboarding .map-badge{display:none}
+@media (max-width:760px){.map-badge{display:none}}
+/* Splash/onboarding/modal/assistente ACIMA de sheet, topbar e nav */
+.via-splash{z-index:4000}
+.via-onboard{z-index:3900;place-items:center;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+.onboard-card{max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y:auto;display:flex;flex-direction:column}
+.onboard-card .btn.big{margin-top:auto}
+.via-modal{z-index:3800}
+.via-assistant{z-index:3700;bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}
+#toast{z-index:4100}
+/* Ferramentas idioma/tema dentro do topbar, compactas */
+.via-tools{position:static;z-index:auto;gap:6px;align-items:center}
+.via-tools select,.via-tools button{height:36px;padding:0 10px;font-size:12.5px;box-shadow:none}
+.via-tools select{width:auto;min-height:36px;margin:0}
+.via-tools button{width:36px;padding:0;justify-content:center}
+.via-tools .ic{width:17px;height:17px}
+/* Assistente: sem FAB sobre sheet/nav nos apps; acesso pela Conta */
+body.mode-passenger .via-assist-fab,body.mode-driver .via-assist-fab{display:none!important}
+.via-assist-fab{bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
+/* Cabeçalho do motorista compacto e legível */
+.drv-head{align-items:center;flex-wrap:nowrap}
+.drv-head-text{min-width:0}
+.drv-head-text b{font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.drv-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#drv-credit{flex:0 0 auto}
+/* Topbar mobile: sem estourar em 360px */
+@media (max-width:560px){
+  .top{padding:8px 12px;gap:8px}
+  .brand .mut{display:none}
+  .brand{font-size:15.5px;gap:8px;min-width:0;white-space:nowrap}
+  .top-switch{padding:8px 10px}
+  .top-switch span{display:none}
+  .via-tools select{padding:0 6px}
+}
+/* Sheet do motorista não engole a tela em telas baixas (360x640) */
+@media (max-height:700px){
+  .map-wrap{height:min(52dvh,420px)}
+  .onboard-card{padding:20px 18px}
+  .onboard-card h2{font-size:23px}
+  .splash-logo,.onboard-logo{width:60px;height:60px;font-size:36px;border-radius:19px}
+}

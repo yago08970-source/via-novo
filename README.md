@@ -385,3 +385,23 @@ permissão de microfone. Nada disso é fingido no app.
 - Assets `v11`, service worker `via-v10`, teste novo `test-v10.mjs`.
 
 Limites honestos: trânsito ao vivo/faixas de navegação exigem chave paga Google/Mapbox; push com app fechado exige Firebase/VAPID; Pix/cartão automáticos exigem gateway com conta do dono; APK/Play Store exige conta de desenvolvedor; ligação WebRTC depende de microfone/navegador e pode falhar em rede muito fechada sem TURN pago (chat é o fallback). Visual sem screenshot na VM — julgamento final no celular.
+
+## v11 — correção da tela do motorista (print real)
+
+- **Mapa nunca preto:** o véu escuro do onboarding cobria o mapa (z-index 190
+  abaixo do sheet/nav) e o estilo dark do OpenFreeMap tem ruas quase pretas
+  (`#181818` sobre fundo `#0c0c0c`). Agora: escala de z-index única
+  (onboarding 3900, splash 4000, modal 3800, assistente 3700), ruas/rótulos
+  do tema escuro clareados, loading "Carregando mapa…", estilo certo desde o
+  primeiro frame, fallback automático escuro → claro → Leaflet (erro ou
+  watchdog de 8s), `resize` após splash/onboarding/rotação.
+- **Splash/onboarding:** splash some sozinho em ~1s (ou no toque); onboarding
+  em tela cheia centrado com Pular/Continuar sempre visíveis; quem já viu ou
+  está online/em corrida nunca fica preso nele.
+- **Controles do mapa:** círculos de 44px só com ícone (3D mantém rótulo
+  curto), com `aria-label`/`aria-pressed`.
+- **PT-BR:** status/pagamento/veículo traduzidos em toda a UI (nada de
+  "approved" cru); cabeçalho do motorista compacto (nome + sublinha).
+- **Sem sobreposições:** badge fora do motorista/mobile, idioma/tema dentro
+  do topbar, assistente acessível pela Conta (sem FAB sobre sheet/nav).
+- Assets `v12`, service worker `via-v11`, versão `11.0.0`, teste `test-v11.mjs`.
