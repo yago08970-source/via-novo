@@ -310,3 +310,78 @@ chave paga (Google/Mapbox); push com app fechado precisa Firebase/VAPID;
 Pix/cartão automáticos precisam gateway com conta do dono; APK/Play Store
 precisa conta de desenvolvedor Google; checagem criminal/Senatran/Serasa
 precisa serviço contratado e consentimento. Nada disso é fingido.
+
+## v9 — MÁXIMO: mapa livre, carro premium e tecnologia além da Uber
+
+Pedido do Yago (2026-12-15): "o carro tá muito feio", "ao aceitar não consigo
+ver o mapa porque fica o negócio de iniciar viagem na tela" e "tecnologia mais
+avançada que a Uber, o máximo possível".
+
+- **Mapa livre na corrida ativa:** ao aceitar, o painel vira uma **barra
+  compacta** no rodapé (máx. 24% da tela) com ETA, destino e o próximo botão
+  (Cheguei → código compacto + Iniciar → Finalizar). Detalhes (chat, cancelar,
+  segurança) só expandindo pela alça. Passageiro igual. O mapa ganha padding
+  para rota e carro ficarem na área visível; **banner de navegação no topo**
+  (seta da manobra + distância + rua) e **velocímetro** com alerta.
+- **Carro premium novo:** sedã esportivo visto de cima desenhado do zero —
+  carroceria grafite metálica com gradiente, cabine de vidro panorâmica com
+  reflexo, faixa de LED na frente, barra de luz traseira inteira, rodas com
+  aro, sombra suave. Sem halo cartoon, sem anel pulsante. 52px ao vivo,
+  36px em próximos/admin, mesmo desenho no fallback Leaflet.
+- **Voz (Web Speech API, PT-BR):** motorista comanda sem tirar a mão do
+  volante — "aceitar", "recusar", "cheguei", "iniciar", "finalizar",
+  "navegar" (botão de microfone + indicador de escuta); aviso falado de nova
+  corrida ("Nova corrida, R$ X, Y minutos até o passageiro"); passageiro fala
+  o destino. Tudo com toggle nas configurações e fallback gracioso quando o
+  navegador não suporta (botões continuam funcionando).
+- **Navegação interna de verdade:** instruções passo a passo do OSRM dentro do
+  app (próxima curva, nome da rua, distância), guia por voz opcional,
+  velocímetro e alerta de velocidade. Google/Waze externo continua opção.
+  Sem fingir faixa de rolamento nem trânsito ao vivo.
+- **IA de demanda/ganhos:** previsão das próximas 3 horas por zona/hora
+  (histórico real quando existe; curva típica de cidade pequena quando não),
+  card "onde ganhar mais agora" com melhor zona e surge esperado, otimizador
+  de meta (quantas corridas/horas faltam) e dica ao passageiro de "melhor
+  hora pra pedir" quando o dinâmico está alto.
+- **Rotas alternativas:** OSRM `alternatives=3` — 2–3 opções com tempo,
+  distância e preço por categoria; o passageiro escolhe e o preço recalcula
+  no servidor pela distância da rota escolhida.
+- **Embarque inteligente:** ponto sugerido encaixado na rua mais próxima
+  (OSRM Nearest) com distância a pé e "encontre-me aqui"; nota da entrada do
+  destino (portão, bloco) vai para o motorista.
+- **Confiança/antifraude:** score de risco por corrida (conta nova, madrugada,
+  viagem longa, dinheiro, corrida para terceiro, conta sinalizada) visível no
+  admin com os motivos; código de embarque continua obrigatório e risco alto
+  é sinalizado na oferta. Teleporte de GPS (velocidade implícita > 180 km/h)
+  gera flag antifraude e alerta no admin.
+- **Acessibilidade:** texto grande, alto contraste (salvos no aparelho),
+  rótulos para leitor de tela nos fluxos principais e flag de
+  cadeira de rodas/assistência no pedido, visível ao motorista na oferta e
+  na corrida.
+- **Admin IA:** resumo do dia gerado automaticamente (corridas, faturamento,
+  match médio, zonas de surge, alertas, top motoristas), lista de anomalias,
+  corridas de risco, sinais antifraude e exportação do resumo em CSV.
+- Assets `v10`, service worker `via-v9`, teste novo `test-v9.mjs`.
+
+Limites honestos (continuam): trânsito ao vivo e navegação com faixas exigem
+chave paga (Google/Mapbox); push com app fechado exige Firebase/VAPID;
+Pix/cartão automáticos exigem gateway com conta do dono; APK/Play Store
+exige conta de desenvolvedor; voz depende do navegador/aparelho e de
+permissão de microfone. Nada disso é fingido no app.
+
+## v10 — toda a tecnologia possível + layout profissional + zero erros
+
+- **Auditoria/zero erros:** JSON inválido e payload gigante com erro claro (400/413), validação de coordenadas, rate-limit em login/cotação/busca/assistente, erro interno sem vazar detalhe, `GET /api/health` (versão/uptime/banco), erro do cliente reportado para `POST /api/client-error`, anti-XSS (escape) nos templates e no link de acompanhamento, upload de foto com tipo/magic-bytes/teto de tamanho, path traversal bloqueado nos estáticos/uploads, categorias/importação do admin agora passam pela senha do admin quando configurada.
+- **Layout:** splash com logo, onboarding de 3 telas por app, tema escuro opcional do passageiro, idiomas PT-BR/EN/ES nas telas principais, animações de sheet/botão, skeleton, count-up, atalhos de PWA nos manifests (Pedir corrida, Entregas, Ficar online, Ganhos).
+- **Foto de perfil/veículo:** comprimida no aparelho (canvas) e enviada com teto de 350 KB; selo de veículo elétrico.
+- **Ligação no app:** áudio passageiro↔motorista via WebRTC (sinalização por SSE/polling + STUN público), sem mostrar número; se o navegador/rede não suportar, o chat continua.
+- **Via Entregas:** encomenda com tamanho/peso, código de coleta e de entrega, foto de comprovação, reusando matching/ETA/preço dinâmico.
+- **GPS inteligente:** suavização Kalman + snap-to-road (OSRM Nearest) + precisão exibida.
+- **Fidelidade:** pontos por corrida, níveis Bronze/Prata/Ouro, cupom automático (regra no admin: pontos por real, meta e valor do cupom).
+- **Assistente Via:** respostas por regra com contexto da corrida (motorista/placa/preço), ações rápidas e escalação para suporte humano registrado.
+- **Agendamento inteligente:** recorrência (diária/semana/dias úteis), preço travado, pré-motorista quando houver online e lembrete no app.
+- **Admin avançado:** funil pedidos→aceitos→concluídos, demanda por hora, coortes, alertas (segurança/antifraude/erros do app), backup JSON/CSV pelo painel (com senha do admin quando configurada, sem hashes).
+- **CO₂:** estimativa por corrida no recibo/conclusão; veículo elétrico com selo e economia estimada.
+- Assets `v11`, service worker `via-v10`, teste novo `test-v10.mjs`.
+
+Limites honestos: trânsito ao vivo/faixas de navegação exigem chave paga Google/Mapbox; push com app fechado exige Firebase/VAPID; Pix/cartão automáticos exigem gateway com conta do dono; APK/Play Store exige conta de desenvolvedor; ligação WebRTC depende de microfone/navegador e pode falhar em rede muito fechada sem TURN pago (chat é o fallback). Visual sem screenshot na VM — julgamento final no celular.

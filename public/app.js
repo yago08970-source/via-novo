@@ -1,6 +1,7 @@
 // Via (novo) — app (passageiro / motorista / admin) num só sistema.
 'use strict';
 const $ = id => document.getElementById(id);
+const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const BRL = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const BOITUVA = [-23.2833, -47.6722];
 const BOITUVA_LNGLAT = [-47.6722, -23.2833]; // MapLibre usa [lng, lat]
@@ -27,7 +28,7 @@ let appMode = null; // 'passenger' | 'driver' | 'admin' | null (entry screen)
 let paxTab = 'ride', drvTab = 'offers', adminTab = 'overview';
 let sseSource = null, sseKey = '', ssePollTimer = null, sseAdminTimer = null, sseBackoffMs = 1000, sseReconnectTimer = null;
 let lastEarnings = null, walletInfo = null, trustedContacts = [];
-let driverSettings = Object.assign({ sound: true, vibration: true, categories: ['Econômico', 'Conforto', 'SUV'], navigation: 'google' },
+let driverSettings = Object.assign({ sound: true, vibration: true, voiceAlerts: true, voiceCommands: true, categories: ['Econômico', 'Conforto', 'SUV'], navigation: 'google' },
   JSON.parse(localStorage.getItem('via_driver_settings') || '{}'));
 
 const QUEUEABLE = /\/api\/(rides\/\d+\/(arrived|start|complete|cancel)|offers\/\d+\/(accept|reject)|drivers\/\d+\/(position|heartbeat))/;
@@ -375,7 +376,7 @@ async function drawRoute() {
   if (!from || !to) return;
   try {
     const r = await api('/api/quote', 'POST', { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, stops });
-    quoteInfo = r; routeInfo = r;
+    quoteInfo = r; routeInfo = r; selectedAlternative = (r.routeAlternatives || [])[0] || null; renderRouteAlternatives(r); renderSurgeHint(r); loadPickupSuggestions();
     if (r.geometry) {
       routeState.leg = null; routeState.legKind = null;
       setTripRouteData(r.geometry);
@@ -383,7 +384,7 @@ async function drawRoute() {
       const coords = r.geometry.coordinates;
       const lngs = coords.map(c => c[0]), lats = coords.map(c => c[1]);
       const b = bearingBetween(coords[0][1], coords[0][0], coords[coords.length - 1][1], coords[coords.length - 1][0]);
-      if (map.fitBounds) map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 60, duration: 900, pitch: mapIs3D ? MAP_PITCH_3D : 0, bearing: mapIs3D ? b : 0 });
+      if (map.fitBounds) map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: { top: 90, bottom: Math.round(window.innerHeight * 0.32), left: 50, right: 50 }, duration: 900, pitch: mapIs3D ? MAP_PITCH_3D : 0, bearing: mapIs3D ? b : 0 });
     }
   } catch {}
 }
@@ -448,7 +449,7 @@ function initLeafletFallback() {
     if (!from || !to) return;
     try {
       const r = await api(`/api/quote`, 'POST', { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, stops });
-      quoteInfo = r; routeInfo = r;
+      quoteInfo = r; routeInfo = r; selectedAlternative = (r.routeAlternatives || [])[0] || null; renderRouteAlternatives(r); renderSurgeHint(r); loadPickupSuggestions();
       routeState.leg = null; routeState.legKind = null;
       setTripRouteData(r.geometry);
       ensureRideMarkers(from, to);
@@ -568,8 +569,8 @@ async function loadPaxHistory() {
   try {
     const rides = await api(`/api/passengers/${passenger.id}/rides`);
     const scheduled = rides.filter(r => r.status === 'scheduled' || (r.scheduledFor && ['requesting', 'searching'].includes(r.status)));
-    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">Corrida #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${r.fromLabel} → ${r.toLabel}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
-    $('pax-history').innerHTML = rides.map(r => `<div class="card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${r.fromLabel} → ${r.toLabel}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
+    if ($('pax-scheduled')) $('pax-scheduled').innerHTML = scheduled.map(r => `<div class="card">Corrida #${r.id} — ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleString('pt-BR') : r.status} • ${BRL(r.fareCents)}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>`).join('') || '<p class="mut">Nenhuma corrida agendada.</p>';
+    $('pax-history').innerHTML = rides.map(r => `<div class="card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br><button class="btn" onclick="showReceipt(${r.id})">Recibo</button>${r.status === 'completed' ? ` <button class="btn" onclick="prefillLostItem(${r.id})">Item perdido</button>` : ''}</div>`).join('') || '<p class="mut">Nenhuma corrida ainda.</p>';
   } catch {}
 }
 async function showReceipt(id) {
@@ -577,7 +578,7 @@ async function showReceipt(id) {
     const rc = await api(`/api/rides/${id}/receipt`);
     const r = rc.ride;
     toast('Comprovante #' + id);
-    $('pax-history').innerHTML = `<div class="card"><b>Comprovante — Corrida #${r.id}</b><br>Categoria: ${rc.category ? rc.category.name : ''}<br>${r.fromLabel} → ${r.toLabel}<br>Distância: ${r.distanceKm.toFixed(1)} km • Duração: ${r.durationMin} min<br>Tarifa: ${BRL(r.suggestedFareCents)}<br>Desconto (cupom): −${BRL(rc.discountCents)}<br>Comissão do app: ${BRL(rc.commissionCents)}<br><b>Total: ${BRL(r.fareCents)}</b> • Pagamento: ${r.payment}<br>Status: ${r.status}<br><button class="btn" onclick="window.print()">Imprimir</button> <button class="btn" onclick="loadPaxHistory()">Voltar</button></div>` + $('pax-history').innerHTML;
+    $('pax-history').innerHTML = `<div class="card"><b>Comprovante — Corrida #${r.id}</b><br>Categoria: ${rc.category ? rc.category.name : ''}<br>${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}<br>Distância: ${r.distanceKm.toFixed(1)} km • Duração: ${r.durationMin} min<br>Tarifa: ${BRL(r.suggestedFareCents)}<br>Desconto (cupom): −${BRL(rc.discountCents)}<br>Comissão do app: ${BRL(rc.commissionCents)}<br><b>Total: ${BRL(r.fareCents)}</b> • Pagamento: ${r.payment}<br>Status: ${r.status}<br><button class="btn" onclick="window.print()">Imprimir</button> <button class="btn" onclick="loadPaxHistory()">Voltar</button></div>` + $('pax-history').innerHTML;
   } catch (e) { toast(e.message); }
 }
 async function loadPaxNotif() {
@@ -628,7 +629,7 @@ async function shareRideWhatsApp() {
   } catch (e) { toast(e.message); }
 }
 function renderStops() {
-  $('stop-list').innerHTML = stops.map((st, i) => `<span class="pill pend">Parada ${i + 1}: ${st.label} <a href="#" onclick="removeStop(${i});return false" aria-label="Remover parada">×</a></span>`).join(' ');
+  $('stop-list').innerHTML = stops.map((st, i) => `<span class="pill pend">Parada ${i + 1}: ${escHtml(st.label)} <a href="#" onclick="removeStop(${i});return false" aria-label="Remover parada">×</a></span>`).join(' ');
 }
 function removeStop(i) { stops.splice(i, 1); renderStops(); drawRoute(); }
 async function addStopFromInput() {
@@ -647,7 +648,7 @@ async function scheduleRide() {
   const when = $('sched-datetime').value;
   if (!when || !from || !to) return toast('Defina origem, destino e data/hora futura.');
   try {
-    const { ride } = await api('/api/rides/schedule', 'POST', { passengerId: passenger.id, categoryId: 1, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value, scheduledFor: new Date(when).toISOString(), thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops });
+    const { ride } = await api('/api/rides/schedule', 'POST', { passengerId: passenger.id, categoryId: 1, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value, scheduledFor: new Date(when).toISOString(), thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops, assistanceFlag: $('assistance-flag') ? $('assistance-flag').value : '', entranceNote: $('entrance-note') ? $('entrance-note').value.trim() : '' });
     toast(`Corrida #${ride.id} agendada para ${new Date(when).toLocaleString('pt-BR')}!`);
   } catch (e) { toast(e.message); }
 }
@@ -660,9 +661,9 @@ async function loadNearbyDrivers() {
     ds.forEach(d => {
       if (!d.lat) return;
       if (mapEngine === 'maplibre' && map) {
-        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 38), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
+        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 36), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
       } else if (mapEngine === 'leaflet' && map) {
-        nearbyMarkers.push(L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 38) }).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
+        nearbyMarkers.push(L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 36) }).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
       }
     });
   } catch {}
@@ -734,7 +735,7 @@ async function requestRide(categoryId) {
     const { ride, dispatched, discountCents } = await api('/api/rides/request', 'POST', {
       passengerId: passenger.id, categoryId, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng,
       fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value,
-      couponCode: $('coupon-input').value.trim(), quoteToken: quoteInfo && quoteInfo.quoteToken, thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops });
+      couponCode: $('coupon-input').value.trim(), quoteToken: quoteInfo && quoteInfo.quoteToken, thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops, assistanceFlag: $('assistance-flag') ? $('assistance-flag').value : '', entranceNote: $('entrance-note') ? $('entrance-note').value.trim() : '', routeAlternative: selectedAlternative ? { id:selectedAlternative.id, label:selectedAlternative.label, distanceKm:selectedAlternative.distanceKm, durationMin:selectedAlternative.durationMin, geometry:selectedAlternative.geometry } : null, pickupSuggestion: window.__pickupSuggestion || null });
     setRideId(ride.id); followCar = true; updateFollowBtn();
     $('pax-status').innerHTML = `<div class="card">Corrida #${ride.id} pedida — <b>${BRL(ride.fareCents)}</b>${discountCents ? ' (desconto ' + BRL(discountCents) + ')' : ''} • ${ride.distanceKm.toFixed(1)} km<br>
       ${dispatched ? 'Despachada para o motorista mais próximo: <b>' + dispatched.driverName + '</b> (' + dispatched.distanceKm + ' km de você).' : 'Nenhum motorista online no momento — aguardando.'}
@@ -750,7 +751,7 @@ async function cancelRide() {
   try {
     const r = await api(`/api/rides/${rideId}/cancel`, 'POST', { by: 'passageiro' });
     $('pax-status').innerHTML = '<p class="mut">Corrida cancelada.' + (r.cancelFeeCents ? ' Taxa cobrada: ' + BRL(r.cancelFeeCents) + '.' : ' Sem taxa.') + '</p>';
-    $('pax-live').innerHTML = ''; $('pax-live').classList.remove('map-overlay', 'pax-overlay'); document.body.classList.remove('has-live-overlay'); setRideId(null); hideCarMarker(); clearRouteData();
+    $('pax-live').innerHTML = ''; $('pax-live').classList.remove('map-overlay', 'pax-overlay', 'expanded', 'collapsed'); document.body.classList.remove('has-live-overlay'); setRideId(null); hideCarMarker(); clearRouteData(); hideNavBanner();
   } catch (e) { toast(e.message); }
 }
 async function acceptOffer(offerId) {
@@ -852,9 +853,9 @@ async function loadEarnings() {
         <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value">${e.goalProgressPct || 0}%</div><div class="stat-sub">de ${BRL(e.goalCents || 20000)}</div></div>
       </div>
       <div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
-    renderDriverEarningsExtra(e);
+    renderDriverEarningsExtra(e); renderDriverForecast(e);
     if ($('drv-goal') && e.goalCents) $('drv-goal').value = Math.round(e.goalCents / 100);
-    $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${escHtml(t.label)}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
   } catch {}
 }
 async function loadDrvNotif() {
@@ -922,6 +923,8 @@ function renderDriverOffers(offers) {
         <span class="chip-stat">${icon('map')} Viagem ${o.distanceKm.toFixed(1).replace('.', ',')} km</span>
         <span class="chip-stat">${icon('clock')} ~${o.durationMin} min</span>
         <span class="chip-stat">${icon('cash')} ${o.payment}</span>
+        ${o.assistanceFlag ? '<span class="chip-stat">' + icon('shield') + ' ' + o.assistanceFlag + '</span>' : ''}
+        ${o.riskLevel === 'alto' ? '<span class="chip-stat">Risco alto — confira o código</span>' : ''}
       </div>
       <div class="offer-actions">
         <button class="btn offer-decline" onclick="declineOffer(${o.id})">Recusar</button>
@@ -1009,7 +1012,7 @@ async function refreshAdmin() {
     if (!editingSettings) $('admin-cats').innerHTML = overview.categories.map(c => `<div class="card"><b>${c.name}</b> — ${c.description || ''}<div class="row"><label class="grow">Multiplicador (%)<input id="cat-mult-${c.id}" type="number" value="${c.multiplier}"></label><label class="check"><input id="cat-active-${c.id}" type="checkbox" ${c.active ? 'checked' : ''}> Ativa</label><button class="btn green" onclick="saveCategory(${c.id})">Salvar</button></div></div>`).join('');
     $('admin-coupons').innerHTML = (overview.coupons || []).map(c => `<div class="card"><b>${c.code}</b> — ${c.kind === 'percent' ? c.value + '%' : BRL(c.value)} • ${c.active ? 'ativo' : 'inativo'} • usado ${c.used}x ${c.active ? `<button class="btn red" onclick="deactivateCoupon(${c.id})">Desativar</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum cupom.</p>';
     renderAdminDrivers(); renderAdminPassengers(); renderAdminRides();
-    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${t.label}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
+    $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${escHtml(t.label)}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
     $('admin-log').innerHTML = (overview.adminLog || []).map(l => `<div class="card">${l.action} — ${l.details}<br><span class="mut">${l.createdAt}</span></div>`).join('') || '<p class="mut">Sem ações registradas.</p>';
     loadAdminReports(); loadAdminSupport(); loadAdminOperations();
     renderAdminMap();
@@ -1087,13 +1090,13 @@ function updateAdminMapData() {
     overview.drivers.filter(d => d.online && d.lat).forEach(d => {
       seen.add(d.id);
       let holder = adminCarAnims.get(d.id);
-      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 38), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
+      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 36), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
       animateHolderTo(holder, d.lat, d.lng, d.heading || 0);
     });
     for (const [id, holder] of adminCarAnims) if (!seen.has(id)) { holder.marker.remove(); adminCarAnims.delete(id); }
   } else if (mapEngine === 'leaflet' && adminMap.eachLayer) {
     adminMap.eachLayer(l => { if (l instanceof L.Marker || l instanceof L.Circle) adminMap.removeLayer(l); });
-    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 38) }).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
+    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 36) }).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
     // Calor da demanda: círculos nos embarques recentes.
     overview.rides.slice(0, 20).forEach(r => L.circle([r.fromLat, r.fromLng], { radius: 300, color: '#f97316', fillOpacity: 0.3 }).addTo(adminMap));
   }
@@ -1132,12 +1135,18 @@ async function poll() {
       await refreshOverview(); updateDriverDemand();
       const active = overview.rides.find(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status));
       if (active) {
+        const isNewActive = window.__drvActiveRideId !== active.id;
+        window.__drvActiveRideId = active.id;
+        window.__drvActiveStatus = active.status;
         setRideId(active.id);
         $('drv-active').classList.remove('hidden');
-        $('drv-active').classList.add('map-overlay', 'active-overlay');
+        $('drv-active').classList.add('map-overlay', 'active-overlay', 'ride-sheet');
+        // v9: ao aceitar, recolhe sozinho — mapa livre, só barra compacta.
+        if (isNewActive) setRideSheetExpanded('driver', false);
         document.body.classList.add('has-active-ride');
+        updateDriverCompact(active);
         $('drv-ride-status').outerHTML = statusPill(active.status).replace('class="pill','id="drv-ride-status" class="pill');
-        $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${active.fromLabel} → ${active.toLabel}${active.thirdPartyName ? '<br>Passageiro real: ' + active.thirdPartyName + ' • ' + (active.thirdPartyPhone || '') : ''}`;
+        $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${escHtml(active.fromLabel)} → ${escHtml(active.toLabel)}${active.thirdPartyName ? '<br>Passageiro real: ' + escHtml(active.thirdPartyName) + ' • ' + (active.thirdPartyPhone || '') : ''}${active.assistanceFlag ? '<br><b>Ajuda especial:</b> ' + escHtml(active.assistanceFlag) : ''}${active.entranceNote ? '<br><b>Entrada:</b> ' + escHtml(active.entranceNote) : ''}`;
         const navTarget = active.status === 'in_progress' ? { lat: active.toLat, lng: active.toLng } : { lat: active.fromLat, lng: active.fromLng };
         $('drv-nav').href = driverSettings.navigation === 'waze'
           ? `https://waze.com/ul?ll=${navTarget.lat},${navTarget.lng}&navigate=yes`
@@ -1147,9 +1156,11 @@ async function poll() {
         const data = await api(`/api/rides/${active.id}`);
         renderChat(data.messages, $('chat-box-drv'), 'driver');
       } else {
+        window.__drvActiveRideId = null; window.__drvActiveStatus = null;
         $('drv-active').classList.add('hidden');
         $('drv-active').classList.remove('map-overlay', 'active-overlay');
         document.body.classList.remove('has-active-ride');
+        hideNavBanner();
         if (routeState.legKind === 'pickup') clearRouteData();
       }
       if (driver.online && !gpsWatchId) startGpsWatch();
@@ -1170,42 +1181,60 @@ async function poll() {
 // azul-acinzentados com brilho, teto branco com faixa verde Via, retrovisores, 4 rodas
 // aparecendo, faróis amarelos na frente, lanternas vermelhas atrás, sombra embaixo e
 // contorno branco (halo) para destacar no mapa claro e no escuro.
+let carSvgSeq = 0;
+// Carro premium v9 (desenhado do zero): silhueta aerodinâmica de sedã esportivo
+// vista de cima, carroceria grafite metálica com gradiente, cabine de vidro
+// panorâmica escura com reflexo, rodas com aro, faixa de LED na frente e
+// barra de luz traseira inteira. Sem halo cartoon, sem anel pulsante.
 function carSvg() {
+  const u = 'c' + (++carSvgSeq);
   return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Carro" role="img">'
-    // cone de luz dos faróis à frente (só aparece na variante nav, via CSS)
-    + '<path class="car-cone" d="M32 1 L47 26 Q32 19 17 26 Z" fill="#fde68a" opacity="0.38"/>'
-    // sombra sob o carro
-    + '<ellipse class="car-shadow" cx="32" cy="37" rx="17" ry="24" fill="#000" opacity="0.28"/>'
-    // rodas (atrás da carroceria, pontas aparecendo)
-    + '<g class="car-wheels" fill="#111827">'
-    + '<rect x="12" y="15" width="6.5" height="11" rx="2.6"/><rect x="45.5" y="15" width="6.5" height="11" rx="2.6"/>'
-    + '<rect x="12" y="41" width="6.5" height="11" rx="2.6"/><rect x="45.5" y="41" width="6.5" height="11" rx="2.6"/></g>'
-    // retrovisores
-    + '<g class="car-mirrors" fill="#f8fafc" stroke="#1f2937" stroke-width="1">'
-    + '<rect x="10.5" y="23" width="7" height="4.6" rx="2.2"/><rect x="46.5" y="23" width="7" height="4.6" rx="2.2"/></g>'
-    // carroceria afunilada (capô curto, traseira arredondada) com halo branco
-    + '<path class="car-body-halo" d="M32 5.5 C40.5 5.5 46.5 10 48 18.5 L49 43.5 C49 52 44.5 57.5 38 58 L26 58 C19.5 57.5 15 52 15 43.5 L16 18.5 C17.5 10 23.5 5.5 32 5.5 Z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>'
-    + '<path class="car-body" d="M32 5.5 C40.5 5.5 46.5 10 48 18.5 L49 43.5 C49 52 44.5 57.5 38 58 L26 58 C19.5 57.5 15 52 15 43.5 L16 18.5 C17.5 10 23.5 5.5 32 5.5 Z" fill="#f8fafc" stroke="#1f2937" stroke-width="1.4" stroke-linejoin="round"/>'
-    // linhas do capô
-    + '<path d="M22 9 Q32 7 42 9" fill="none" stroke="#cbd5e1" stroke-width="1.2"/>'
-    // grade dianteira
-    + '<rect x="27" y="7.6" width="10" height="2.6" rx="1.3" fill="#94a3b8"/>'
-    // faróis (frente = direção óbvia)
-    + '<g class="car-headlights"><ellipse cx="20.5" cy="11" rx="4.2" ry="2.7" transform="rotate(-22 20.5 11)" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/>'
-    + '<ellipse cx="43.5" cy="11" rx="4.2" ry="2.7" transform="rotate(22 43.5 11)" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/></g>'
-    // para-brisa com brilho diagonal
-    + '<path class="car-windshield" d="M21 24.5 Q32 20.8 43 24.5 L41.6 30.8 Q32 28.2 22.4 30.8 Z" fill="#334155"/>'
-    + '<path d="M26 23.2 L31 22.2 L27.5 29.4 L24 29.9 Z" fill="#fff" opacity="0.32"/>'
-    // vidros laterais
-    + '<g class="car-side-glass" fill="#64748b" opacity="0.85"><rect x="17.6" y="31" width="3.2" height="12" rx="1.4"/><rect x="43.2" y="31" width="3.2" height="12" rx="1.4"/></g>'
-    // teto com faixa verde Via
-    + '<rect class="car-roof" x="22.4" y="31" width="19.2" height="13" rx="3" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>'
-    + '<rect class="car-stripe" x="29.4" y="31" width="5.2" height="13" fill="#16a34a"/>'
-    // vidro traseiro
-    + '<path class="car-rear-window" d="M22.4 45.2 Q32 47.8 41.6 45.2 L43.2 50.2 Q32 53.4 20.8 50.2 Z" fill="#475569"/>'
-    + '<path d="M26 46.4 L30.5 47.2 L27.8 51.6 L24.6 50.8 Z" fill="#fff" opacity="0.22"/>'
-    // lanternas traseiras vermelhas
-    + '<g class="car-taillights" fill="#ef4444"><rect x="18.6" y="54.2" width="7.4" height="3" rx="1.5"/><rect x="38" y="54.2" width="7.4" height="3" rx="1.5"/></g>'
+    + '<defs>'
+    + '<linearGradient id="' + u + 'body" x1="0" y1="0" x2="1" y2="0">'
+    + '<stop offset="0" stop-color="#20262e"/><stop offset=".22" stop-color="#4b5563"/>'
+    + '<stop offset=".5" stop-color="#151a20"/><stop offset=".78" stop-color="#525d6a"/>'
+    + '<stop offset="1" stop-color="#1b2129"/></linearGradient>'
+    + '<linearGradient id="' + u + 'glass" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="#2c3e50"/><stop offset=".45" stop-color="#0d141c"/>'
+    + '<stop offset="1" stop-color="#22384c"/></linearGradient>'
+    + '<linearGradient id="' + u + 'cone" x1="0" y1="0" x2="0" y2="1">'
+    + '<stop offset="0" stop-color="#fef9c3" stop-opacity=".55"/><stop offset="1" stop-color="#fef9c3" stop-opacity="0"/></linearGradient>'
+    + '</defs>'
+    // cone de luz discreto à frente (só variante nav, via CSS)
+    + '<path class="car-cone" d="M24 4 L14 -8 L50 -8 L40 4 Q32 1 24 4 Z" fill="url(#' + u + 'cone)"/>'
+    // sombra suave e realista sob o carro
+    + '<ellipse class="car-shadow" cx="32.8" cy="35.5" rx="14.5" ry="25" fill="#000" opacity=".30"/>'
+    + '<ellipse class="car-shadow-soft" cx="32.8" cy="35.5" rx="17" ry="27" fill="#000" opacity=".14"/>'
+    // rodas com aro (pontas aparecendo sob a carroceria)
+    + '<g class="car-wheels">'
+    + [[15.2,14],[43.4,14],[15.2,43],[43.4,43]].map(([x,y]) =>
+        '<g><rect x="' + x + '" y="' + y + '" width="5.4" height="10.5" rx="2.4" fill="#0a0d10"/>'
+        + '<rect x="' + (x+1.7) + '" y="' + (y+2.6) + '" width="2" height="5.3" rx="1" fill="#9aa5b1"/></g>').join('')
+    + '</g>'
+    // retrovisores integrados
+    + '<g class="car-mirrors" fill="#232a33"><path d="M17.5 23.5 L12.8 25.2 Q12 26.8 13.6 27.4 L18 27 Z"/>'
+    + '<path d="M46.5 23.5 L51.2 25.2 Q52 26.8 50.4 27.4 L46 27 Z"/></g>'
+    // carroceria aerodinâmica: capô longo afunilado, ombros largos, traseira curta
+    + '<path class="car-body" d="M32 3.8 C37.5 3.8 41.6 6.6 43.6 11.8 C45.2 16 45.8 20.5 46.2 26 L46.6 44.5 C46.7 52.5 43.4 57.8 37.5 58.8 L26.5 58.8 C20.6 57.8 17.3 52.5 17.4 44.5 L17.8 26 C18.2 20.5 18.8 16 20.4 11.8 C22.4 6.6 26.5 3.8 32 3.8 Z" fill="url(#' + u + 'body)"/>'
+    // brilho central do capô/teto (reflexo metálico)
+    + '<path class="car-shine" d="M29.2 5.5 C27 12 26.4 20 26.6 30 L26.8 52 C26.8 55 28 57 29.4 57.6 L31 57.8 C29.8 40 29.8 20 31.2 5.2 Z" fill="#fff" opacity=".13"/>'
+    // linhas de ombro laterais
+    + '<path d="M20.6 14 C19.6 24 19.4 38 20.2 50" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.1"/>'
+    + '<path d="M43.4 14 C44.4 24 44.6 38 43.8 50" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.1"/>'
+    // faixa de LED dianteira (frente = direção óbvia)
+    + '<path class="car-headlights" d="M21.5 9.2 Q32 6.4 42.5 9.2 L41.8 11.4 Q32 9 22.2 11.4 Z" fill="#fef9c3"/>'
+    + '<path d="M23 12.6 Q32 10.6 41 12.6" fill="none" stroke="#0e8a3e" stroke-width="1.15" stroke-linecap="round"/>'
+    // cabine panorâmica de vidro (para-brisa + teto de vidro + vidro traseiro num só volume)
+    + '<path class="car-windshield car-glass-canopy" d="M23.2 24.8 C24.6 20.6 27.8 18.4 32 18.4 C36.2 18.4 39.4 20.6 40.8 24.8 L41.4 40.5 C41.2 45 38.6 47.6 32 47.6 C25.4 47.6 22.8 45 22.6 40.5 Z" fill="url(#' + u + 'glass)"/>'
+    // reflexo diagonal no vidro
+    + '<path class="car-glass-reflection" d="M27.5 20.5 L31.5 19.6 L27 45.5 L24.6 44.6 Z" fill="#fff" opacity=".20"/>'
+    + '<path d="M33.5 19.8 L35.6 20.6 L31.8 46.4 L30.4 46.2 Z" fill="#fff" opacity=".10"/>'
+    // teto / faixa verde Via sutil no centro da cabine
+    + '<rect class="car-roof car-stripe" x="30.9" y="27" width="2.2" height="14" rx="1.1" fill="#16a34a" opacity=".92"/>'
+    // tampa traseira + barra de luz inteira
+    + '<path d="M22.8 50.6 Q32 48.6 41.2 50.6" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="1.1"/>'
+    + '<rect class="car-taillights" x="21" y="54.6" width="22" height="2.5" rx="1.25" fill="#ef4444"/>'
+    + '<rect x="21" y="54.6" width="22" height="1" rx=".5" fill="#fecaca" opacity=".8"/>'
     + '</svg>';
 }
 function makeCarEl(heading, size, opts) {
@@ -1213,7 +1242,7 @@ function makeCarEl(heading, size, opts) {
   const el = document.createElement('div');
   el.className = 'car-live' + (px <= 40 ? ' small' : '') + (opts && opts.nav ? ' nav' : '');
   el.style.width = px + 'px'; el.style.height = px + 'px';
-  el.innerHTML = '<div class="car-live-ring"></div><div class="car-live-inner">' + carSvg() + '</div>';
+  el.innerHTML = '<div class="car-live-inner">' + carSvg() + '</div>';
   const inner = el.querySelector('.car-live-inner');
   if (inner) inner.style.transform = 'rotate(' + (heading || 0) + 'deg)';
   return el;
@@ -1223,7 +1252,7 @@ function makeCarIcon(heading, size, opts) {
   const px = size || 38;
   return L.divIcon({
     className: 'car-live-leaflet',
-    html: '<div class="car-live' + (px <= 40 ? ' small' : '') + (opts && opts.nav ? ' nav' : '') + '" style="width:' + px + 'px;height:' + px + 'px"><div class="car-live-ring"></div><div class="car-live-inner" style="transform:rotate(' + (heading || 0) + 'deg)">' + carSvg() + '</div></div>',
+    html: '<div class="car-live' + (px <= 40 ? ' small' : '') + (opts && opts.nav ? ' nav' : '') + '" style="width:' + px + 'px;height:' + px + 'px"><div class="car-live-inner" style="transform:rotate(' + (heading || 0) + 'deg)">' + carSvg() + '</div></div>',
     iconSize: [px, px], iconAnchor: [px / 2, px / 2]
   });
 }
@@ -1269,9 +1298,9 @@ function ensureCarMarker(lat, lng, heading) {
   if (!map) return null;
   if (!carAnim) {
     if (mapEngine === 'maplibre') {
-      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 50, { nav: true }), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 52, { nav: true }), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
     } else if (mapEngine === 'leaflet' && window.L) {
-      carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 50, { nav: true }), interactive: false }).addTo(map), cur: null, raf: null };
+      carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 52, { nav: true }), interactive: false }).addTo(map), cur: null, raf: null };
     } else return null;
   }
   return carAnim;
@@ -1285,7 +1314,7 @@ function toggleFollowCar() {
 }
 function followCamera(lat, lng, heading) {
   if (!followCar || !map || !map.easeTo) return;
-  map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom ? map.getZoom() : 16, 15.8), pitch: mapIs3D ? MAP_PITCH_3D : 0, bearing: mapIs3D && heading != null ? heading : (map.getBearing ? map.getBearing() : 0), duration: 1200 });
+  map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom ? map.getZoom() : 16, 15.8), pitch: mapIs3D ? MAP_PITCH_3D : 0, bearing: mapIs3D && heading != null ? heading : (map.getBearing ? map.getBearing() : 0), duration: 1200, padding: { top: 110, bottom: Math.round(window.innerHeight * 0.30), left: 40, right: 40 } });
 }
 async function toggleHeatmap() {
   heatOn = !heatOn;
@@ -1343,17 +1372,32 @@ function renderLive(live) {
     toast('Seu motorista está chegando!');
   }
   const progress = live.ride.state === 'in_progress' ? `<div class="progress"><div style="width:${live.progressPct || 0}%"></div></div><p class="mut">${live.progressPct || 0}% do caminho • faltam ${fmtDist(live.distanceM)}</p>` : '';
+  updateNavBanner(live);
   if (role === 'passenger') {
     const searching = live.ride.state === 'searching'
       ? `<div class="searching-card"><div class="searching-pulse"></div><div><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p></div></div>` : '';
-    const html = searching || ((etaBig || driverCard) ? `<div class="card live-card">${etaBig}${waitingHtml}${driverCard}${progress}${safetyHtml}</div>` : '');
-    $('pax-live').innerHTML = html;
-    $('pax-live').classList.toggle('map-overlay', !!html);
-    $('pax-live').classList.toggle('pax-overlay', !!html);
+    // v9: barra compacta (mapa livre); detalhes só expandindo pela alça.
+    const compactLine = d ? `${d.name} • ${d.carModel} • <b>${d.plate}</b>` : 'Aguardando motorista';
+    const html = searching || ((etaBig || driverCard)
+      ? `<div class="card live-card"><button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('passenger')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button><div class="pax-compact"><div class="pax-compact-main">${etaBig}<div class="pax-compact-line">${compactLine}</div></div></div><div class="ride-details">${waitingHtml}${driverCard}${progress}${safetyHtml}</div></div>` : '');
+    const box = $('pax-live');
+    const wasExpanded = box.classList.contains('expanded');
+    box.innerHTML = html;
+    box.classList.toggle('map-overlay', !!html);
+    box.classList.toggle('pax-overlay', !!html);
+    box.classList.toggle('expanded', !!html && wasExpanded);
+    box.classList.toggle('collapsed', !!html && !wasExpanded);
     document.body.classList.toggle('has-live-overlay', !!html);
   }
   if (role === 'driver' && $('drv-live-eta')) {
-    $('drv-live-eta').innerHTML = etaBig ? `<div class="card live-card">${etaBig}${progress}</div>` : '';
+    $('drv-live-eta').innerHTML = etaBig ? `<div class="card live-card">${etaBig}${progress}${safetyHtml}</div>` : '';
+    const etaEl = $('drv-compact-eta');
+    if (etaEl && live.etaMin != null) {
+      etaEl.textContent = live.ride.state === 'arriving' ? 'Chegando agora'
+        : live.ride.state === 'arrived' ? 'No embarque — peça o código'
+        : live.ride.state === 'in_progress' ? 'Chegada às ' + fmtClock(live.arrivalAt) + ' • ' + live.etaMin + ' min'
+        : live.etaMin + ' min • ' + fmtDist(live.distanceM) + ' até o passageiro';
+    }
   }
 }
 async function pollLive() {
@@ -1718,6 +1762,9 @@ async function withdrawEarnings() {
 }
 function fillDriverSettingsUI() {
   if ($('set-drv-sound')) $('set-drv-sound').checked = driverSettings.sound !== false;
+  if ($('set-drv-voice-alerts')) $('set-drv-voice-alerts').checked = driverSettings.voiceAlerts !== false;
+  if ($('set-drv-voice-commands')) $('set-drv-voice-commands').checked = driverSettings.voiceCommands !== false;
+  applyAccessibility();
   if ($('set-drv-vibration')) $('set-drv-vibration').checked = driverSettings.vibration !== false;
   if ($('set-drv-nav')) $('set-drv-nav').value = driverSettings.navigation || 'google';
   document.querySelectorAll('#set-drv-categories input[type=checkbox]').forEach(cb => {
@@ -1731,6 +1778,8 @@ async function saveDriverSettings() {
   driverSettings = {
     sound: $('set-drv-sound').checked,
     vibration: $('set-drv-vibration').checked,
+    voiceAlerts: $('set-drv-voice-alerts') ? $('set-drv-voice-alerts').checked : true,
+    voiceCommands: $('set-drv-voice-commands') ? $('set-drv-voice-commands').checked : true,
     categories: [...document.querySelectorAll('#set-drv-categories input[type=checkbox]:checked')].map(cb => cb.value),
     navigation: $('set-drv-nav').value
   };
@@ -1877,7 +1926,7 @@ function renderAdminRides() {
           ${onlineDrivers.map(d => `<option value="${d.id}">${d.name} • ${d.carModel} • ${d.plate}</option>`).join('') || '<option value="">Nenhum motorista online</option>'}
         </select>
         <button class="btn green" onclick="dispatchManual(${r.id})">Despachar manualmente</button></div>` : '';
-    return `<div class="card admin-ride-card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br><div class="ride-route-line">${r.fromLabel} → ${r.toLabel}</div>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? 'Estornada: ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
+    return `<div class="card admin-ride-card"><div class="row between"><b>Corrida #${r.id}</b>${statusPill(r.status)}</div> ${BRL(r.fareCents)} • ${r.distanceKm.toFixed(1)} km • ${r.durationMin} min • ${r.payment}${r.scheduledFor ? ' • agendada p/ ' + r.scheduledFor : ''}${r.thirdPartyName ? ' • p/ ' + r.thirdPartyName : ''}${r.cancelReason ? ' • cancelada: ' + r.cancelReason : ''}${r.responseMs ? ' • resposta em ' + (r.responseMs / 1000).toFixed(1) + 's' : ''}<br><div class="ride-route-line">${escHtml(r.fromLabel)} → ${escHtml(r.toLabel)}</div>${r.status === 'completed' && !r.refunded ? `<button class="btn" onclick="refundRide(${r.id})">Estornar (devolver crédito)</button>` : r.refunded ? 'Estornada: ' + BRL(r.refundCents) : ''}${dispatch}</div>`;
   }).join('') || '<p class="mut">Nenhuma corrida encontrada.</p>';
 }
 async function dispatchManual(rideId_) {
@@ -1959,6 +2008,7 @@ function connectSSE(sseRole, id) {
     const text = data.text || data.message || data.title || '';
     if (type === 'offer') {
       playOfferSound(); // respeita som/vibração das configurações do motorista
+      if (data.fareCents) speakText('Nova corrida, ' + BRL(data.fareCents).replace('R$', 'reais') + (data.etaMin ? ', ' + Math.round(data.etaMin) + ' minutos até o passageiro' : '') + '. Toque em aceitar ou diga aceitar.');
       showBrowserNotification('Nova corrida no Via!', text || 'Você recebeu uma oferta de corrida em Boituva.');
       toast(text || 'Nova oferta de corrida!');
     } else if (type === 'broadcast' || type === 'notification') {
@@ -2080,7 +2130,7 @@ async function joinQueue(leave) {
 async function loadAdminOperations() {
   const box = $('admin-operations'); if (!box) return;
   try {
-    const o = await api('/api/admin/operations');
+    const o = await api('/api/admin/operations'); renderAdminSummary(o.summary);
     box.innerHTML = `<div class="stat-grid">
       <div class="stat-card"><div class="stat-label">Match médio</div><div class="stat-value">${o.avgMatchSec != null ? o.avgMatchSec + 's' : '—'}</div><div class="stat-sub">${o.matches} despachos</div></div>
       <div class="stat-card"><div class="stat-label">Aceitação</div><div class="stat-value">${o.acceptanceRate}%</div><div class="stat-sub">cancelamento ${o.cancellationRate}%</div></div>
@@ -2093,9 +2143,297 @@ async function loadAdminOperations() {
   } catch {}
 }
 
+
+// ============================================================
+// v9 — MÁXIMO: mapa livre, voz, navegação interna, previsão,
+// rotas alternativas, embarque inteligente, acessibilidade.
+// ============================================================
+// ---- barra compacta da corrida ativa (mapa livre) ----
+function setRideSheetExpanded(who, expanded) {
+  const el = who === 'driver' ? $('drv-active') : $('pax-live');
+  if (!el) return;
+  el.classList.toggle('expanded', !!expanded);
+  el.classList.toggle('collapsed', !expanded);
+  el.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+}
+function toggleRideSheet(who) {
+  const el = who === 'driver' ? $('drv-active') : $('pax-live');
+  if (!el) return;
+  setRideSheetExpanded(who, !el.classList.contains('expanded'));
+}
+function updateDriverCompact(active) {
+  const line = $('drv-compact-line'), eta = $('drv-compact-eta'),
+        btn = $('drv-next-action'), code = $('board-code-compact');
+  if (!line || !btn) return;
+  const targetLabel = active.status === 'in_progress' ? active.toLabel : active.fromLabel;
+  line.textContent = BRL(active.fareCents) + ' • ' + (targetLabel || '') +
+    (active.assistanceFlag ? ' • ' + escHtml(active.assistanceFlag) : '');
+  if (eta && !lastLive) eta.textContent = STATUS_LABEL[active.status] || 'Corrida ativa';
+  if (active.status === 'accepted') { btn.textContent = 'Cheguei'; btn.className = 'btn black ride-next-action'; }
+  else if (active.status === 'arrived') { btn.textContent = 'Iniciar viagem'; btn.className = 'btn black ride-next-action'; }
+  else if (active.status === 'in_progress') { btn.textContent = 'Finalizar'; btn.className = 'btn green ride-next-action'; }
+  if (code) code.classList.toggle('hidden', active.status !== 'arrived');
+}
+function driverNextAction() {
+  const st = window.__drvActiveStatus;
+  if (st === 'accepted') return arrivedRide();
+  if (st === 'arrived') {
+    const compact = $('board-code-compact'), full = $('board-code');
+    const val = (compact && compact.value.trim()) || (full && full.value.trim());
+    if (!val) { // sem código: expande e foca — nunca tampa o mapa sem necessidade
+      setRideSheetExpanded('driver', true);
+      toast('Peça o código de 4 dígitos ao passageiro.');
+      if (compact) compact.focus();
+      return;
+    }
+    if (full) full.value = val;
+    return startRide();
+  }
+  if (st === 'in_progress') return completeRide();
+  setRideSheetExpanded('driver', true);
+}
+// ---- banner de navegação + velocímetro ----
+let lastSpokenInstruction = '';
+function maneuverArrow(step) {
+  if (!step) return '↑';
+  const mod = step.modifier || '', type = step.maneuverType || '';
+  if (type === 'arrive') return '◎';
+  if (mod.includes('left')) return mod.includes('slight') ? '↖' : '←';
+  if (mod.includes('right')) return mod.includes('slight') ? '↗' : '→';
+  if (mod === 'uturn') return '↩';
+  return '↑';
+}
+function hideNavBanner() {
+  const b = $('nav-banner'), sp = $('speedometer');
+  if (b) b.classList.add('hidden');
+  if (sp) sp.classList.add('hidden');
+  lastSpokenInstruction = '';
+}
+function updateNavBanner(live) {
+  const b = $('nav-banner'), sp = $('speedometer');
+  if (!b || !live || !live.navigation || !live.navigation.nextStep ||
+      !['enroute','arriving','arrived','in_progress'].includes(live.ride.state)) {
+    if (b) b.classList.add('hidden');
+    if (sp && role !== 'driver') sp.classList.add('hidden');
+    return;
+  }
+  const step = live.navigation.nextStep;
+  const dist = live.navigation.distanceToTurnM;
+  b.innerHTML = '<span class="nav-arrow" aria-hidden="true">' + maneuverArrow(step) + '</span>'
+    + '<span class="nav-dist">' + fmtDist(dist) + '</span>'
+    + '<span class="nav-text">' + step.instruction
+    + '<small>' + (live.target && live.target.kind === 'pickup' ? 'a caminho do embarque' : 'a caminho do destino')
+    + (live.etaMin != null ? ' • ' + live.etaMin + ' min' : '') + '</small></span>';
+  b.classList.remove('hidden');
+  // Guia por voz da instrução (só motorista, se ligado, sem repetir a mesma)
+  if (role === 'driver' && dist != null && dist <= 250 && step.instruction !== lastSpokenInstruction) {
+    lastSpokenInstruction = step.instruction;
+    speakText('Em ' + fmtDist(dist) + ', ' + step.instruction);
+  }
+  if (sp && role === 'driver') {
+    const kmh = live.navigation.speedKmh != null ? Math.round(live.navigation.speedKmh)
+      : (live.driver && live.driver.speedKmh != null ? Math.round(live.driver.speedKmh) : null);
+    if (kmh != null) {
+      sp.innerHTML = '<b>' + kmh + '</b><small>km/h</small>';
+      sp.classList.toggle('over', kmh > (live.navigation.speedLimitKmh || 80));
+      sp.classList.remove('hidden');
+    }
+  }
+}
+// ---- voz: comandos PT-BR + avisos falados + destino por voz ----
+function normalizeVoice(text) {
+  return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+function parseVoiceCommand(text) {
+  const t = normalizeVoice(text);
+  if (!t) return null;
+  if (/\b(aceitar|aceita|pegar a corrida|quero a corrida)\b/.test(t)) return 'accept';
+  if (/\b(recusar|recusa|rejeitar|nao quero)\b/.test(t)) return 'reject';
+  if (/\b(cheguei|estou aqui|chegando no embarque)\b/.test(t)) return 'arrived';
+  if (/\b(iniciar|inicia|comecar|comeca|vamos|partiu)\b/.test(t)) return 'start';
+  if (/\b(finalizar|finaliza|concluir|conclui|encerrar|terminei)\b/.test(t)) return 'complete';
+  if (/\b(navegar|navegacao|abrir mapa|waze|google maps)\b/.test(t)) return 'navigate';
+  if (/\b(cancelar|cancela)\b/.test(t)) return 'cancel';
+  return null;
+}
+function voiceSettingsOn(kind) {
+  if (role === 'driver') return kind === 'commands' ? driverSettings.voiceCommands !== false : driverSettings.voiceAlerts !== false;
+  const a = accessibilitySettings();
+  return a.voiceAlerts !== false;
+}
+function speakText(text) {
+  try {
+    if (!voiceSettingsOn('alerts') || !window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'pt-BR'; u.rate = 1.02;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+let voiceRecognition = null;
+function startVoiceRecognition(onText, label) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('Comando de voz não suportado neste navegador. Use os botões — tudo continua funcionando.'); return false; }
+  try {
+    if (voiceRecognition) voiceRecognition.stop();
+    voiceRecognition = new SR();
+    voiceRecognition.lang = 'pt-BR';
+    voiceRecognition.interimResults = false;
+    voiceRecognition.maxAlternatives = 1;
+    toast(label || 'Ouvindo… fale agora.');
+    document.body.classList.add('voice-listening');
+    voiceRecognition.onresult = ev => {
+      const text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+      document.body.classList.remove('voice-listening');
+      if (text) onText(text);
+    };
+    voiceRecognition.onerror = () => { document.body.classList.remove('voice-listening'); toast('Não consegui ouvir. Tente de novo ou use os botões.'); };
+    voiceRecognition.onend = () => document.body.classList.remove('voice-listening');
+    voiceRecognition.start();
+    return true;
+  } catch { document.body.classList.remove('voice-listening'); return false; }
+}
+function startVoiceCommands() {
+  if (!voiceSettingsOn('commands')) return toast('Comandos de voz desligados nas configurações.');
+  startVoiceRecognition(text => {
+    const cmd = parseVoiceCommand(text);
+    toast('Você disse: "' + text + '"' + (cmd ? '' : ' — comando não reconhecido.'));
+    if (!cmd) return;
+    const offerBtn = document.querySelector('.offer-accept');
+    const declineBtn = document.querySelector('.offer-decline');
+    if (cmd === 'accept' && offerBtn) offerBtn.click();
+    else if (cmd === 'reject' && declineBtn) declineBtn.click();
+    else if (cmd === 'arrived') arrivedRide();
+    else if (cmd === 'start') driverNextAction();
+    else if (cmd === 'complete') completeRide();
+    else if (cmd === 'navigate') { const n = $('drv-nav'); if (n) window.open(n.href, '_blank'); }
+    else if (cmd === 'cancel') { setRideSheetExpanded('driver', true); toast('Para cancelar, confirme no painel expandido (segurança).'); }
+  }, 'Ouvindo comando: aceitar, recusar, cheguei, iniciar, finalizar ou navegar.');
+}
+function voiceDestination() {
+  startVoiceRecognition(text => {
+    const clean = text.replace(/^(quero ir para|me leva para|para|destino)\s+/i, '').trim();
+    const input = $('dest-input');
+    if (input) { input.value = clean; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); }
+    toast('Destino por voz: ' + clean);
+  }, 'Ouvindo o destino… fale o endereço ou lugar.');
+}
+// ---- acessibilidade ----
+function accessibilitySettings() {
+  try { return JSON.parse(localStorage.getItem('via_accessibility') || '{}'); } catch { return {}; }
+}
+function applyAccessibility() {
+  const a = accessibilitySettings();
+  document.body.classList.toggle('large-text', !!a.largeText);
+  document.body.classList.toggle('high-contrast', !!a.highContrast);
+  [['set-large-text', a.largeText], ['set-large-text-drv', a.largeText],
+   ['set-high-contrast', a.highContrast], ['set-high-contrast-drv', a.highContrast],
+   ['set-voice-alerts', a.voiceAlerts !== false]].forEach(([id, v]) => { if ($(id)) $(id).checked = !!v; });
+}
+function saveAccessibility() {
+  const a = {
+    largeText: !!(( $('set-large-text') && $('set-large-text').checked) || ($('set-large-text-drv') && $('set-large-text-drv').checked)),
+    highContrast: !!(( $('set-high-contrast') && $('set-high-contrast').checked) || ($('set-high-contrast-drv') && $('set-high-contrast-drv').checked)),
+    voiceAlerts: $('set-voice-alerts') ? $('set-voice-alerts').checked : true
+  };
+  localStorage.setItem('via_accessibility', JSON.stringify(a));
+  applyAccessibility();
+  toast('Acessibilidade salva neste aparelho.');
+}
+// ---- rotas alternativas + embarque inteligente + dica de surge ----
+let selectedAlternative = null;
+function renderRouteAlternatives(q) {
+  const box = $('route-alternatives'); if (!box) return;
+  const alts = (q && q.routeAlternatives) || [];
+  if (alts.length < 2) { box.innerHTML = ''; selectedAlternative = null; return; }
+  if (!selectedAlternative || !alts.some(a => a.id === selectedAlternative.id)) selectedAlternative = alts[0];
+  const catId = selectedCat ? selectedCat.id : (q.categories && q.categories[0] ? q.categories[0].id : 1);
+  box.innerHTML = '<h3 class="mini-title">Rotas alternativas</h3>' + alts.map(a =>
+    `<button type="button" class="alt-route ${selectedAlternative && selectedAlternative.id === a.id ? 'selected' : ''}" onclick="selectAlternative('${a.id}')" aria-label="${a.label}, ${a.distanceKm.toFixed(1)} quilômetros, ${a.durationMin} minutos">
+      <span class="grow"><b>${a.label}</b><span class="mut">${a.distanceKm.toFixed(1).replace('.', ',')} km • ~${a.durationMin} min</span></span>
+      <span class="alt-price">${a.fareByCategory && a.fareByCategory[catId] ? BRL(a.fareByCategory[catId]) : ''}</span></button>`).join('');
+}
+function selectAlternative(id) {
+  const alts = (quoteInfo && quoteInfo.routeAlternatives) || [];
+  const alt = alts.find(a => a.id === id);
+  if (!alt) return;
+  selectedAlternative = alt;
+  if (alt.geometry) setTripRouteData(alt.geometry);
+  renderRouteAlternatives(quoteInfo);
+  toast('Rota escolhida: ' + alt.label + ' (' + alt.distanceKm.toFixed(1).replace('.', ',') + ' km). Preço recalculado ao confirmar.');
+  if ($('category-picker') && !$('category-picker').classList.contains('hidden')) showCategories();
+}
+async function loadPickupSuggestions() {
+  const box = $('pickup-suggestions');
+  if (!box || !from) return;
+  try {
+    const r = await api('/api/pickup-suggestions?lat=' + from.lat + '&lng=' + from.lng);
+    const sug = (r.suggestions || [])[0];
+    if (!sug) { box.innerHTML = ''; return; }
+    window.__pickupSuggestion = sug;
+    box.innerHTML = `<div class="pickup-sug"><span class="grow"><b>Embarque inteligente:</b> ${sug.label}<br>${sug.guidance}</span>
+      <button type="button" class="btn green" onclick="usePickupSuggestion()">Usar este ponto</button></div>`;
+  } catch { box.innerHTML = ''; }
+}
+function usePickupSuggestion() {
+  const sug = window.__pickupSuggestion;
+  if (!sug) return;
+  setFrom(sug.lat, sug.lng, sug.label);
+  toast('Ponto de embarque ajustado para a rua. ' + sug.guidance);
+}
+function renderSurgeHint(q) {
+  const box = $('surge-hint'); if (!box) return;
+  const hint = q && q.surgeHint;
+  box.innerHTML = hint && hint.multiplier > 100
+    ? '<div class="surge-hint">' + hint.text + '</div>' : '';
+}
+// ---- previsão / onde ganhar mais (motorista) ----
+function renderDriverForecast(e) {
+  const box = $('drv-v9-forecast'); if (!box) return;
+  const f = e && e.forecast;
+  if (!f) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="forecast-card"><b>Onde ganhar mais agora</b>
+    <p>${f.recommendation || 'Fique perto do Centro.'}</p>
+    <div class="forecast-hours">${(f.next3Hours || []).map(h =>
+      `<div class="forecast-hour"><small>${h.label}</small><b>${h.surgeLabel}</b><small>demanda ${h.demandLevel}<br>~${h.expectedRides} pedidos</small></div>`).join('')}</div>
+    ${f.goalOptimizer ? '<p>' + f.goalOptimizer.text + '</p>' : ''}
+    <p class="mut" style="color:#9a9a9a">Previsão por ${f.basis}.</p></div>`;
+}
+// ---- resumo inteligente do admin ----
+function renderAdminSummary(summary) {
+  const box = $('admin-summary'); if (!box || !summary) return;
+  box.innerHTML = `<div class="card"><b>${summary.summaryText}</b>
+    <div class="stat-grid" style="margin-top:10px">
+      <div class="stat-card"><div class="stat-label">Hoje</div><div class="stat-value">${summary.rides}</div><div class="stat-sub">${summary.completed} concluídas • ${summary.cancelled} canceladas</div></div>
+      <div class="stat-card"><div class="stat-label">Faturamento</div><div class="stat-value">${BRL(summary.revenueCents)}</div><div class="stat-sub">comissão ${BRL(summary.commissionCents)}</div></div>
+      <div class="stat-card"><div class="stat-label">Match médio</div><div class="stat-value">${summary.avgMatchSec != null ? summary.avgMatchSec + 's' : '—'}</div><div class="stat-sub">${summary.matches} despachos</div></div>
+      <div class="stat-card"><div class="stat-label">Alertas</div><div class="stat-value">${summary.safetyAlerts.length + summary.fraudFlags.length}</div><div class="stat-sub">segurança + antifraude</div></div>
+    </div>
+    ${summary.anomalies.length ? '<h4>Anomalias para olhar</h4>' + summary.anomalies.map(a => '<div class="safety-alert">' + a + '</div>').join('') : '<p class="mut">Nenhuma anomalia hoje.</p>'}
+    ${summary.riskRides.length ? '<h4>Corridas de risco</h4>' + summary.riskRides.slice(0,5).map(r =>
+      '<div class="card">#' + r.id + ' <span class="risk-pill risk-' + (r.riskLevel === 'alto' ? 'alto' : 'medio') + '">risco ' + r.riskScore + ' (' + r.riskLevel + ')</span> ' + BRL(r.fareCents) + ' • ' + r.payment + '<br><span class="mut">' + (r.riskReasons || []).join('; ') + '</span></div>').join('') : ''}
+    ${summary.fraudFlags.length ? '<h4>Sinais antifraude</h4>' + summary.fraudFlags.slice(0,5).map(f =>
+      '<div class="card safety-alert">Motorista #' + (f.driverId || '—') + ': ' + f.detail + '</div>').join('') : ''}
+    ${summary.topDrivers.length ? '<p>Top motoristas hoje: ' + summary.topDrivers.filter(d=>d.rides>0).map(d => '<b>' + d.name + '</b> (' + d.rides + ' • ' + BRL(d.revenueCents) + ')').join(', ') + '</p>' : ''}
+  </div>`;
+}
+async function exportAdminSummary() {
+  try {
+    const r = await fetch('/api/admin/summary?format=csv');
+    if (!r.ok) throw new Error('Erro ' + r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'via-resumo-dia.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Resumo do dia exportado!');
+  } catch (e) { toast(e.message); }
+}
+
 // ---------- inicialização v5 (apps separados por rota) ----------
 (function initViaV5() {
   initMap();
+  applyAccessibility();
   updateFollowBtn(); updateOnlineBanner();
   applyPassenger();
   applyDriver();
@@ -2124,3 +2462,245 @@ async function loadAdminOperations() {
     else navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 })();
+
+// ================= v10: zero erros, layout premium, mais tecnologia =================
+let __viaErrAt = 0;
+function reportClientError(message, source, line, col, stack) {
+  const t = Date.now(); if (t - __viaErrAt < 5000) return; __viaErrAt = t;
+  try { fetch('/api/client-error', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ message:String(message||'erro').slice(0,500), source:String(source||'').slice(0,300),
+      line:line||null, col:col||null, stack:String(stack||'').slice(0,2000), appMode:appMode||role }) }).catch(()=>{}); } catch {}
+}
+window.addEventListener('error', e => { reportClientError(e.message, e.filename, e.lineno, e.colno, e.error && e.error.stack); });
+window.addEventListener('unhandledrejection', e => { reportClientError('Promise: ' + (e.reason && e.reason.message || e.reason), '', 0, 0, e.reason && e.reason.stack); });
+
+// ---- i18n PT-BR / EN / ES (telas principais) ----
+const VIA_I18N = {
+  pt:{where:'Para onde?',home:'Início',activity:'Atividade',wallet:'Carteira',account:'Conta',earnings:'Ganhos',inbox:'Caixa de entrada',assistant:'Assistente Via',delivery:'Via Entregas',call:'Ligar no app',theme:'Tema',language:'Idioma',loyalty:'Fidelidade Via',points:'pontos',send:'Enviar',close:'Fechar'},
+  en:{where:'Where to?',home:'Home',activity:'Activity',wallet:'Wallet',account:'Account',earnings:'Earnings',inbox:'Inbox',assistant:'Via Assistant',delivery:'Via Delivery',call:'In-app call',theme:'Theme',language:'Language',loyalty:'Via Loyalty',points:'points',send:'Send',close:'Close'},
+  es:{where:'¿A dónde?',home:'Inicio',activity:'Actividad',wallet:'Billetera',account:'Cuenta',earnings:'Ganancias',inbox:'Bandeja de entrada',assistant:'Asistente Via',delivery:'Via Entregas',call:'Llamar en la app',theme:'Tema',language:'Idioma',loyalty:'Fidelidad Via',points:'puntos',send:'Enviar',close:'Cerrar'}
+};
+let viaLang = localStorage.getItem('via_lang') || 'pt';
+function t10(k){ return (VIA_I18N[viaLang] || VIA_I18N.pt)[k] || VIA_I18N.pt[k] || k; }
+function setViaLang(lang){ viaLang = VIA_I18N[lang] ? lang : 'pt'; localStorage.setItem('via_lang', viaLang);
+  document.documentElement.lang = viaLang === 'pt' ? 'pt-BR' : viaLang;
+  const map = {'Para onde?':t10('where'),'Where to?':t10('where'),'¿A dónde?':t10('where'),
+    'Início':t10('home'),'Home':t10('home'),'Inicio':t10('home'),'Atividade':t10('activity'),'Activity':t10('activity'),'Actividad':t10('activity'),
+    'Carteira':t10('wallet'),'Wallet':t10('wallet'),'Billetera':t10('wallet'),'Conta':t10('account'),'Account':t10('account'),'Cuenta':t10('account'),
+    'Ganhos':t10('earnings'),'Earnings':t10('earnings'),'Ganancias':t10('earnings')};
+  document.querySelectorAll('.bottomnav button,.where-bar span,h2').forEach(el=>{
+    el.childNodes.forEach(n=>{ if(n.nodeType===3 && map[n.textContent.trim()]) n.textContent = n.textContent.replace(n.textContent.trim(), map[n.textContent.trim()]); });
+  });
+  const sel=$('via-lang-select'); if(sel) sel.value=viaLang;
+  toast(viaLang==='en'?'Language: English':viaLang==='es'?'Idioma: Español':'Idioma: Português');
+}
+function toggleViaTheme(){ const dark=document.body.classList.toggle('via-dark'); localStorage.setItem('via_theme',dark?'dark':'light'); toast(dark?'Tema escuro ligado':'Tema claro ligado'); }
+function animateCount(el,target){ if(!el||!Number.isFinite(target))return; const start=performance.now(),from=0;
+  const step=now=>{const p=Math.min(1,(now-start)/700);el.textContent=Math.round(from+(target-from)*(1-Math.pow(1-p,3))).toLocaleString('pt-BR');if(p<1)requestAnimationFrame(step);};
+  requestAnimationFrame(step); }
+
+// ---- foto comprimida no aparelho (avatar/veículo/comprovação) ----
+function compressImageFile(file,maxSide=512,quality=.82){return new Promise((resolve,reject)=>{
+  if(!file||!/^image\//.test(file.type))return reject(new Error('Escolha uma imagem.'));
+  const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{try{const scale=Math.min(1,maxSide/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    const dataUrl=c.toDataURL('image/jpeg',quality);
+    resolve({dataBase64:dataUrl.split(',')[1],mimeType:'image/jpeg',bytes:Math.round(dataUrl.length*3/4)});}catch(e){reject(e);}};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Não consegui ler essa foto.'));};img.src=url;});}
+async function uploadAvatar(roleName,input){try{const file=input.files&&input.files[0];if(!file)return;
+  const photo=await compressImageFile(file,384,.82);const me=roleName==='driver'?driver:passenger;
+  if(!me||!me.id)throw new Error('Entre na conta primeiro.');
+  const r=await api('/api/'+(roleName==='driver'?'drivers':'passengers')+'/'+me.id+'/avatar','POST',{photo});
+  if(roleName==='driver'){driver=r.account;localStorage.setItem('via_novo_driver',JSON.stringify(driver));applyDriver();}
+  else{passenger=r.account;localStorage.setItem('via_novo_passenger',JSON.stringify(passenger));applyPassenger();}
+  paintAvatars();toast('Foto atualizada!');}catch(e){toast(e.message);}}
+async function uploadVehiclePhoto(input){try{const file=input.files&&input.files[0];if(!file||!driver)return;
+  const photo=await compressImageFile(file,720,.82);
+  const r=await api('/api/drivers/'+driver.id+'/vehicle','POST',{photo,electric:!!($('via-electric')&&$('via-electric').checked)});
+  driver=r.driver;localStorage.setItem('via_novo_driver',JSON.stringify(driver));applyDriver();toast('Foto do veículo atualizada!');}catch(e){toast(e.message);}}
+async function saveElectricVehicle(){try{if(!driver)return;const r=await api('/api/drivers/'+driver.id+'/vehicle','POST',{electric:!!$('via-electric').checked});
+  driver=r.driver;localStorage.setItem('via_novo_driver',JSON.stringify(driver));toast(driver.electric?'Selo elétrico ligado':'Selo elétrico desligado');}catch(e){toast(e.message);}}
+function paintAvatars(){const paint=(id,url,name)=>{const el=$(id);if(!el)return;
+  if(url){el.innerHTML='<img class="avatar-img" alt="" src="'+escHtml(url)+'">';}
+  else if(name)el.textContent=name.trim().charAt(0).toUpperCase();};
+  paint('pax-avatar',passenger&&passenger.avatarUrl,passenger&&passenger.name);
+  paint('drv-avatar',driver&&driver.avatarUrl,driver&&driver.name);}
+
+// ---- fidelidade ----
+async function loadLoyalty(){const box=$('via-loyalty');if(!box||!passenger||!passenger.id)return;
+  try{const l=await api('/api/passengers/'+passenger.id+'/loyalty');
+    box.innerHTML='<div class="loyalty-card"><div><small>'+t10('loyalty')+'</small><b>'+escHtml(l.level)+'</b></div>'+
+      '<div class="loyalty-points"><b data-count="'+l.points+'">0</b><small>'+t10('points')+'</small></div></div>'+
+      '<div class="progress"><span style="width:'+Math.min(100,l.points/Math.max(1,l.nextCouponAt)*100)+'%"></span></div>'+
+      '<p class="mut">Faltam '+l.missing+' pontos para um cupom de '+BRL(l.couponCents)+'.</p>';
+    animateCount(box.querySelector('[data-count]'),l.points);
+  }catch(e){box.innerHTML='<p class="mut">Fidelidade indisponível agora.</p>';}}
+
+// ---- assistente Via ----
+function toggleAssistant(force){const p=$('via-assistant-panel');if(!p)return;p.classList.toggle('hidden',force===false?true:force===true?false:undefined);
+  if(!p.classList.contains('hidden')){const i=$('via-assistant-input');if(i)i.focus();}}
+async function askAssistant(text){const q=(text||($('via-assistant-input')&&$('via-assistant-input').value)||'').trim();if(!q)return;
+  const box=$('via-assistant-msgs');box.insertAdjacentHTML('beforeend','<div class="assist-msg me">'+escHtml(q)+'</div>');
+  $('via-assistant-input').value='';box.scrollTop=box.scrollHeight;
+  try{const me=appMode==='driver'?driver:passenger;
+    const r=await api('/api/assistant','POST',{role:appMode==='driver'?'driver':'passenger',userId:me&&me.id,question:q,rideId});
+    box.insertAdjacentHTML('beforeend','<div class="assist-msg bot">'+escHtml(r.answer)+'</div>');
+    if(r.action==='delivery')setTimeout(openDelivery,600);
+  }catch(e){box.insertAdjacentHTML('beforeend','<div class="assist-msg bot">Não consegui responder agora. Use a central de ajuda na Conta.</div>');}
+  box.scrollTop=box.scrollHeight;}
+
+// ---- Via Entregas ----
+function openDelivery(){if(!passenger||!passenger.id){toast('Entre como passageiro para enviar uma encomenda.');return;}
+  const m=$('via-delivery-modal');if(m){m.classList.remove('hidden');
+    if(from)$('del-from').value=from.label||'';if(to)$('del-to').value=to.label||'';}}
+function closeDelivery(){const m=$('via-delivery-modal');if(m)m.classList.add('hidden');}
+async function submitDelivery(){try{
+  const fromLabel=$('del-from').value.trim(),toLabel=$('del-to').value.trim();
+  if(!fromLabel||!toLabel)throw new Error('Informe coleta e destino (escolha no mapa ou digite e selecione).');
+  const body={passengerId:passenger.id,fromLat:from?from.lat:BOITUVA[0],fromLng:from?from.lng:BOITUVA[1],
+    toLat:to?to.lat:BOITUVA[0]+.01,toLng:to?to.lng:BOITUVA[1]+.01,fromLabel,toLabel,
+    recipientName:$('del-recipient').value.trim(),recipientPhone:$('del-phone').value.trim(),
+    size:$('del-size').value,weightKg:+$('del-weight').value||1,description:$('del-desc').value.trim(),payment:$('del-pay').value};
+  const r=await api('/api/deliveries/request','POST',body);setRideId(r.ride.id);closeDelivery();
+  toast('Entrega pedida! Código de coleta '+r.collectCode+' • entrega '+r.deliverCode);
+  const st=$('pax-status');if(st)st.innerHTML='<div class="card delivery-card"><b>Via Entregas #'+r.ride.id+'</b><br>'+BRL(r.ride.fareCents)+' • '+escHtml(body.size)+' • '+body.weightKg+' kg<br>Código de coleta: <b>'+r.collectCode+'</b><br>Código de entrega (passe ao destinatário): <b>'+r.deliverCode+'</b></div>';
+  poll();
+}catch(e){toast(e.message);}}
+
+// ---- ligação de áudio no app (WebRTC, sem mostrar número) ----
+let viaCall={pc:null,stream:null,rideId:null,lastSignal:0,poll:null,role:null};
+async function callSignal(kind,payload){if(!rideId)return;const roleName=appMode==='driver'?'driver':'passenger';
+  return api('/api/rides/'+rideId+'/call/signal','POST',{fromRole:roleName,fromId:(roleName==='driver'?driver:passenger)?.id,kind,payload});}
+async function ensureCallPeer(){if(viaCall.pc)return viaCall.pc;
+  if(!window.RTCPeerConnection)throw new Error('Este navegador não suporta ligação no app. Use o chat.');
+  viaCall.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  viaCall.stream.getTracks().forEach(tr=>pc.addTrack(tr,viaCall.stream));
+  pc.onicecandidate=e=>{if(e.candidate)callSignal('ice',{candidate:e.candidate.toJSON()}).catch(()=>{});};
+  pc.ontrack=e=>{let a=$('via-call-audio');if(!a){a=document.createElement('audio');a.id='via-call-audio';a.autoplay=true;document.body.appendChild(a);}a.srcObject=e.streams[0];toast('Ligação conectada');};
+  pc.onconnectionstatechange=()=>{if(['failed','disconnected','closed'].includes(pc.connectionState))toast('Ligação encerrada ou sem conexão. Use o chat.');};
+  viaCall.pc=pc;return pc;}
+async function startViaCall(){try{if(!rideId)throw new Error('Nenhuma corrida ativa para ligar.');
+  const pc=await ensureCallPeer();await callSignal('ring',{});
+  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  await callSignal('offer',{sdp:pc.localDescription});startCallPolling();toast('Chamando pelo app…');
+}catch(e){toast(e.message||'Não foi possível ligar. Use o chat.');}}
+async function handleCallSignal(sig){try{
+  if(sig.kind==='ring'){toast('Ligação recebida no app — toque em Ligar para atender.');if(navigator.vibrate)navigator.vibrate([200,100,200]);return;}
+  if(sig.kind==='hangup'){endViaCall(false);toast('Ligação encerrada.');return;}
+  const pc=await ensureCallPeer();
+  if(sig.kind==='offer'){await pc.setRemoteDescription(new RTCSessionDescription(sig.payload.sdp));
+    const ans=await pc.createAnswer();await pc.setLocalDescription(ans);await callSignal('answer',{sdp:pc.localDescription});}
+  else if(sig.kind==='answer'){await pc.setRemoteDescription(new RTCSessionDescription(sig.payload.sdp));}
+  else if(sig.kind==='ice'&&sig.payload.candidate){await pc.addIceCandidate(new RTCIceCandidate(sig.payload.candidate));}
+}catch(e){reportClientError('call: '+e.message);}}
+function startCallPolling(){if(viaCall.poll)return;const tick=async()=>{if(!rideId)return;
+  try{const roleName=appMode==='driver'?'driver':'passenger';
+    const r=await api('/api/rides/'+rideId+'/call/signal?role='+roleName+'&since='+viaCall.lastSignal);
+    for(const sig of r.signals||[]){viaCall.lastSignal=Math.max(viaCall.lastSignal,sig.id);await handleCallSignal(sig);}
+  }catch{}};
+  tick();viaCall.poll=setInterval(tick,2500);}
+function endViaCall(notifyOther=true){if(notifyOther&&rideId)callSignal('hangup',{}).catch(()=>{});
+  if(viaCall.pc)viaCall.pc.close();if(viaCall.stream)viaCall.stream.getTracks().forEach(t=>t.stop());
+  viaCall.pc=null;viaCall.stream=null;toast('Ligação encerrada.');}
+
+// ---- admin avançado: funil, calor por hora, backup ----
+async function loadAdminAnalytics(){const box=$('via-admin-analytics');if(!box)return;
+  try{const a=await api('/api/admin/analytics');const f=a.funnel;
+    const maxH=Math.max(1,...a.heatByHour.map(h=>h.rides));
+    box.innerHTML='<div class="card"><h3>Funil de corridas</h3><div class="funnel">'+
+      [['Pedidos',f.requested],['Aceitos',f.accepted],['Concluídos',f.completed],['Cancelados',f.cancelled],['Entregas',f.deliveries]]
+      .map(x=>'<div><b>'+x[1]+'</b><small>'+x[0]+'</small></div>').join('')+'</div>'+
+      '<p class="mut">Conversão pedido → concluído: <b>'+f.conversionPct+'%</b></p>'+
+      '<h3>Demanda por hora</h3><div class="hour-heat" role="img" aria-label="Demanda por hora">'+
+      a.heatByHour.map(h=>'<span title="'+h.hour+'h: '+h.rides+' pedidos" style="height:'+Math.max(8,h.rides/maxH*72)+'px"><small>'+h.hour+'</small></span>').join('')+'</div>'+
+      '<p class="mut">Alertas abertos: segurança '+a.alerts.safety+' • antifraude '+a.alerts.fraud+' • erros do app '+a.alerts.clientErrors+'</p>'+
+      '<div class="row"><button class="btn" onclick="downloadAdminBackup(\'json\')">Backup JSON</button>'+
+      '<button class="btn" onclick="downloadAdminBackup(\'csv\')">Backup CSV</button></div></div>';
+  }catch(e){box.innerHTML='<p class="mut">Analytics indisponível: '+escHtml(e.message)+'</p>';}}
+async function downloadAdminBackup(format){try{
+  const r=await fetch('/api/admin/backup'+(format==='csv'?'?format=csv':''),{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({adminPassword,format})});
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||('Erro '+r.status));}
+  const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='via-backup.'+format;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Backup baixado (sem senhas).');
+}catch(e){toast(e.message);}}
+
+// ---- splash + onboarding + injeção de UI v10 ----
+function viaOnboarding(){const key='via_onboarded_'+(appMode||'entry');
+  if(localStorage.getItem(key))return;
+  const steps=appMode==='driver'
+    ?[['Fique online','Toque no botão grande e apareça no mapa para receber corridas perto de você.'],
+      ['Aceite sobre o mapa','A oferta sobe com valor, tempo e contagem. Aceitar ou recusar em um toque.'],
+      ['Ganhe e acompanhe','Ganhos, metas, missões e previsão de demanda em tempo real.']]
+    :[['Peça em segundos','Toque em Para onde?, escolha a categoria e veja o preço fechado.'],
+      ['Acompanhe ao vivo','O carrinho anda no mapa com tempo de chegada e código de embarque.'],
+      ['Pague como quiser','Pix, dinheiro, cartão ou Saldo Via — e acumule pontos de fidelidade.']];
+  let i=0;const ov=document.createElement('div');ov.className='via-onboard';ov.setAttribute('role','dialog');ov.setAttribute('aria-label','Boas-vindas ao Via');
+  const render=()=>{ov.innerHTML='<div class="onboard-card"><div class="onboard-logo">V</div><h2>'+steps[i][0]+'</h2><p>'+steps[i][1]+'</p>'+
+    '<div class="onboard-dots">'+steps.map((_,j)=>'<span class="'+(j===i?'on':'')+'"></span>').join('')+'</div>'+
+    '<button class="btn primary big" id="onboard-next">'+(i===steps.length-1?'Começar':'Continuar')+'</button>'+
+    '<button class="btn ghost" id="onboard-skip">Pular</button></div>';
+    ov.querySelector('#onboard-next').onclick=()=>{i++;if(i>=steps.length){localStorage.setItem(key,'1');ov.remove();}else render();};
+    ov.querySelector('#onboard-skip').onclick=()=>{localStorage.setItem(key,'1');ov.remove();};};
+  render();document.body.appendChild(ov);}
+function injectViaV10(){
+  if(localStorage.getItem('via_theme')==='dark')document.body.classList.add('via-dark');
+  const splash=document.createElement('div');splash.className='via-splash';splash.innerHTML='<div class="splash-logo">V</div><b>Via</b>';
+  document.body.appendChild(splash);setTimeout(()=>{splash.classList.add('hide');setTimeout(()=>splash.remove(),450);viaOnboarding();},650);
+  // barra de ferramentas (idioma/tema/assistente/entregas)
+  const tools=document.createElement('div');tools.className='via-tools';
+  tools.innerHTML='<select id="via-lang-select" aria-label="Idioma" onchange="setViaLang(this.value)">'+
+    '<option value="pt">PT</option><option value="en">EN</option><option value="es">ES</option></select>'+
+    '<button type="button" onclick="toggleViaTheme()" aria-label="Alternar tema">'+icon('compass')+'</button>';
+  document.body.appendChild(tools);
+  const fab=document.createElement('button');fab.className='via-assist-fab';fab.type='button';
+  fab.innerHTML=icon('chat')+'<span>'+t10('assistant')+'</span>';fab.onclick=()=>toggleAssistant();
+  document.body.appendChild(fab);
+  const panel=document.createElement('div');panel.id='via-assistant-panel';panel.className='via-assistant hidden';
+  panel.innerHTML='<div class="assist-head"><b>'+t10('assistant')+'</b><button class="btn ghost" onclick="toggleAssistant(false)">'+t10('close')+'</button></div>'+
+    '<div id="via-assistant-msgs" class="assist-msgs"><div class="assist-msg bot">Oi! Pergunte sobre sua corrida, preço, cancelamento, entrega ou segurança.</div></div>'+
+    '<div class="assist-quick">'+['Onde está meu motorista?','Quanto custa?','Como cancelo?','Como funciona a entrega?']
+      .map(q=>'<button type="button" onclick="askAssistant(\''+q+'\')">'+q+'</button>').join('')+'</div>'+
+    '<div class="row"><input id="via-assistant-input" placeholder="Escreva sua pergunta..." onkeydown="if(event.key===\'Enter\')askAssistant()">'+
+    '<button class="btn primary" onclick="askAssistant()">'+t10('send')+'</button></div>';
+  document.body.appendChild(panel);
+  const modal=document.createElement('div');modal.id='via-delivery-modal';modal.className='via-modal hidden';
+  modal.innerHTML='<div class="via-modal-card"><div class="assist-head"><b>'+t10('delivery')+'</b><button class="btn ghost" onclick="closeDelivery()">'+t10('close')+'</button></div>'+
+    '<label>Coleta<input id="del-from" placeholder="Endereço de coleta"></label>'+
+    '<label>Destino<input id="del-to" placeholder="Endereço de entrega"></label>'+
+    '<div class="row"><label class="grow">Destinatário<input id="del-recipient" placeholder="Nome"></label>'+
+    '<label class="grow">Telefone<input id="del-phone" inputmode="tel" placeholder="(15) 99999-9999"></label></div>'+
+    '<div class="row"><label class="grow">Tamanho<select id="del-size"><option value="pequeno">Pequeno</option><option value="medio">Médio</option><option value="grande">Grande</option></select></label>'+
+    '<label class="grow">Peso (kg)<input id="del-weight" type="number" min="0.1" max="50" step="0.1" value="1"></label>'+
+    '<label class="grow">Pagamento<select id="del-pay"><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option><option value="wallet">Saldo Via</option></select></label></div>'+
+    '<label>O que é?<input id="del-desc" placeholder="Ex.: documentos, bolo, peça"></label>'+
+    '<button class="btn primary big" onclick="submitDelivery()">Pedir entrega</button>'+
+    '<p class="mut">Use a origem/destino escolhidos no mapa para o preço exato. Códigos de coleta e entrega protegem a encomenda.</p></div>';
+  document.body.appendChild(modal);
+  // botões nas contas
+  const paxAccount=document.querySelector('#panel-passenger [data-ptab-panel="account"]')||$('pax-who')?.closest('div')?.parentElement;
+  const paxBox=document.createElement('div');paxBox.className='card via-v10-card';
+  paxBox.innerHTML='<h3>'+t10('loyalty')+'</h3><div id="via-loyalty"><p class="mut">Entre para ver seus pontos.</p></div>'+
+    '<div class="row"><label class="btn file-btn">Foto de perfil<input type="file" accept="image/*" hidden onchange="uploadAvatar(\'passenger\',this)"></label>'+
+    '<button class="btn" onclick="openDelivery()">'+t10('delivery')+'</button>'+
+    '<button class="btn" onclick="startViaCall()">'+t10('call')+'</button></div>';
+  if(paxAccount)paxAccount.appendChild(paxBox);
+  const drvAccount=$('drv-vehicle')?.parentElement;
+  const drvBox=document.createElement('div');drvBox.className='card via-v10-card';
+  drvBox.innerHTML='<h3>Perfil e veículo</h3><div class="row">'+
+    '<label class="btn file-btn">Foto de perfil<input type="file" accept="image/*" hidden onchange="uploadAvatar(\'driver\',this)"></label>'+
+    '<label class="btn file-btn">Foto do veículo<input type="file" accept="image/*" hidden onchange="uploadVehiclePhoto(this)"></label></div>'+
+    '<label class="switch-row"><span>Veículo elétrico (selo + CO₂ menor)</span><input id="via-electric" type="checkbox" '+(driver&&driver.electric?'checked':'')+' onchange="saveElectricVehicle()"></label>'+
+    '<button class="btn" onclick="startViaCall()">'+t10('call')+'</button> '+
+    '<button class="btn red" onclick="endViaCall()">Encerrar ligação</button>';
+  if(drvAccount)drvAccount.appendChild(drvBox);
+  const adminHome=$('admin-summary')?.parentElement;
+  if(adminHome){const ab=document.createElement('div');ab.id='via-admin-analytics';adminHome.appendChild(ab);loadAdminAnalytics();}
+  paintAvatars();loadLoyalty();setViaLang(viaLang);startCallPolling();
+  if('setAppBadge' in navigator){try{navigator.setAppBadge(0);}catch{}}
+}
+setTimeout(injectViaV10, 50);

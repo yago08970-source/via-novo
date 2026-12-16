@@ -688,3 +688,159 @@ body.mode-passenger:not(.auth-needed) .where-bar{display:flex}
 .safety-alert{background:#fff7ed;border:1px solid #fdba74;color:#7c2d12;border-radius:12px;padding:10px 12px;margin:8px 0}
 .surge-label{background:#7c2d12;color:#fff;font-weight:800;border-radius:999px;padding:4px 10px;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.3)}
 .tip-row{align-items:center;gap:8px;margin-top:10px}
+
+/* ============================================================
+   v9 — MÁXIMO: mapa livre na corrida ativa, carro premium,
+   navegação interna, voz, previsão, acessibilidade.
+   Regra do usuário: ao aceitar, o painel NÃO tampa o mapa.
+   Barra compacta recolhida = no máximo 24dvh; detalhes só
+   expandindo pela alça. Mapa continua dominante.
+   ============================================================ */
+/* Carro premium: sem anel pulsante barato, sem halo cartoon */
+.car-live-ring{display:none!important}
+.car-live .car-cone{opacity:.5}
+.car-live{filter:drop-shadow(0 3px 5px rgba(0,0,0,.35))}
+/* Barra compacta da corrida ativa (motorista) */
+#drv-active.map-overlay.ride-sheet{
+  max-height:24dvh;padding:6px 14px 12px;overflow:hidden;
+  border-radius:20px 20px 18px 18px;transition:max-height .28s cubic-bezier(.2,.9,.25,1)}
+#drv-active.map-overlay.ride-sheet.expanded{
+  max-height:min(72dvh,620px);overflow-y:auto}
+.ride-sheet-handle{display:flex;align-items:center;justify-content:center;width:100%;
+  min-height:26px;background:none;border:0;cursor:pointer;padding:2px 0 6px}
+.ride-sheet-handle span{display:block;width:44px;height:5px;border-radius:99px;background:#4a4a4a}
+.ride-compact{display:flex;align-items:center;gap:12px;min-height:64px}
+.ride-compact-main{flex:1;min-width:0}
+.ride-compact-eta{font-size:21px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.ride-compact-line{font-size:13.5px;color:#c9c9c9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ride-next-action{flex:0 0 auto;min-height:56px;padding:12px 20px;font-size:16.5px;font-weight:800;border-radius:14px}
+.board-code-compact{flex:0 0 92px;width:92px;min-height:56px;margin:0;text-align:center;
+  font-size:19px;font-weight:800;letter-spacing:.18em;background:#222;color:#fff;border-color:#444}
+.ride-sheet.collapsed .ride-details{display:none}
+.ride-sheet.expanded .ride-details{display:block}
+.ride-sheet.expanded .ride-compact{border-bottom:1px solid #2c2c2c;padding-bottom:10px;margin-bottom:6px}
+/* Passageiro: mesmo padrão compacto sobre o mapa */
+#pax-live.map-overlay{max-height:24dvh;overflow:hidden;transition:max-height .28s cubic-bezier(.2,.9,.25,1)}
+#pax-live.map-overlay.expanded{max-height:min(68dvh,560px);overflow-y:auto}
+#pax-live .live-card{padding:8px 16px 14px}
+.pax-compact{display:flex;align-items:center;gap:12px;min-height:58px}
+.pax-compact-main{flex:1;min-width:0}
+.pax-compact .eta-big{font-size:22px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pax-compact-line{font-size:13.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pax-live .ride-sheet-handle span{background:#d9d9d9}
+#pax-live.collapsed .ride-details{display:none}
+#pax-live.expanded .ride-details{display:block}
+.searching-card{padding:14px 18px}
+/* Banner de navegação no topo do mapa (instrução + distância) */
+.nav-banner{position:absolute;top:12px;left:12px;right:84px;z-index:650;
+  background:#111;color:#fff;border-radius:16px;padding:12px 16px;
+  display:flex;align-items:center;gap:14px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.nav-banner .nav-arrow{font-size:30px;font-weight:800;line-height:1;flex:0 0 auto}
+.nav-banner .nav-dist{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nav-banner .nav-text{font-size:15px;font-weight:600;line-height:1.25;min-width:0}
+.nav-banner .nav-text small{display:block;color:#bdbdbd;font-weight:500;font-size:12.5px}
+body.mode-passenger .nav-banner{top:76px}
+.speedometer{position:absolute;left:12px;bottom:calc(24dvh + 96px);z-index:640;
+  width:64px;height:64px;border-radius:50%;background:#fff;color:#111;border:3px solid #111;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  box-shadow:0 6px 20px rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
+.speedometer b{font-size:21px;line-height:1}
+.speedometer small{font-size:9.5px;font-weight:700;color:var(--mut);letter-spacing:.04em}
+.speedometer.over{background:#c81e1e;color:#fff;border-color:#fff}
+.speedometer.over small{color:#ffd7d7}
+/* Voz */
+.voice-listening{outline:3px solid var(--green);outline-offset:2px}
+.voice-chip{display:inline-flex;align-items:center;gap:7px;background:#111;color:#fff;
+  border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700}
+.voice-chip .dot{width:9px;height:9px;border-radius:50%;background:#4ade80;animation:search-ping 1.2s ease-out infinite}
+/* Rotas alternativas / embarque / previsão */
+.alt-route{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;
+  border:2px solid var(--line);border-radius:14px;padding:12px 14px;margin:6px 0;cursor:pointer;font-family:var(--font)}
+.alt-route.selected{border-color:#111;background:#f6f6f6}
+.alt-route .grow{min-width:0}
+.alt-route b{font-size:15px}
+.alt-route .mut{display:block}
+.alt-price{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pickup-sug{display:flex;align-items:center;gap:10px;background:var(--green-soft);border:1px solid #bfe3cc;
+  border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13.5px;color:var(--green-ink)}
+.pickup-sug button{flex:0 0 auto}
+.surge-hint{background:var(--amber-soft);border:1px solid #ecd28a;color:#6b4e00;border-radius:12px;
+  padding:10px 12px;margin:8px 0;font-size:13.5px;font-weight:600}
+.forecast-card{background:#161616;border:1px solid #333;border-radius:16px;padding:16px;margin:10px 0;color:#f5f5f5}
+.forecast-hours{display:flex;gap:8px;margin:10px 0}
+.forecast-hour{flex:1;background:#222;border-radius:12px;padding:10px;text-align:center}
+.forecast-hour b{font-size:17px;display:block}
+.forecast-hour small{color:#bdbdbd;display:block;font-size:11.5px}
+.risk-pill{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800}
+.risk-alto{background:#fdecec;color:#c81e1e}.risk-medio{background:#fdf3d7;color:#9a6a00}.risk-baixo{background:#e6f4ea;color:#0b5c2a}
+/* Acessibilidade: texto grande + alto contraste */
+body.large-text{font-size:18px}
+body.large-text .btn{font-size:17.5px;min-height:56px}
+body.large-text input,body.large-text select,body.large-text textarea{font-size:18px;min-height:56px}
+body.large-text .mut{font-size:15px}
+body.large-text .ride-compact-eta,body.large-text .pax-compact .eta-big{font-size:25px}
+body.high-contrast{--mut:#333;--faint:#444;--line:#8a8a8a;--line-2:#555;--fill:#e4e4e4}
+body.high-contrast .card,body.high-contrast .sheet,body.high-contrast input,
+body.high-contrast select,body.high-contrast textarea{border-color:#111;border-width:2px}
+body.high-contrast .btn:focus-visible,body.high-contrast button:focus-visible,
+body.high-contrast a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
+  outline:3px solid rgba(29,78,216,.55);outline-offset:2px}
+@media (max-width:760px){
+  .nav-banner{right:12px}
+  body.mode-driver .nav-banner{top:10px}
+  .speedometer{bottom:calc(24dvh + 88px);width:58px;height:58px}
+  .ride-next-action{padding:12px 15px;font-size:15.5px}
+}
+
+/* ===== v10 layout profissional e bonito ===== */
+:root{--via-green:#16a34a;--via-ink:#101613;--via-radius:18px;--via-shadow:0 18px 44px rgba(16,24,20,.16)}
+*{scrollbar-width:thin}
+html{scroll-behavior:smooth}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,.btn{transition:transform .14s ease,box-shadow .18s ease,background .18s ease,opacity .18s ease}
+button:active,.btn:active{transform:scale(.975)}
+.card,.stat-card,.forecast-card{border-radius:var(--via-radius);box-shadow:0 8px 28px rgba(16,24,20,.07)}
+.sheet,.map-overlay{animation:viaSheetIn .32s cubic-bezier(.22,1,.36,1)}
+@keyframes viaSheetIn{from{transform:translateY(18px);opacity:.4}to{transform:none;opacity:1}}
+.via-splash{position:fixed;inset:0;z-index:200;background:linear-gradient(150deg,#07130c,#0b1f14 55%,#123524);color:#fff;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;transition:opacity .4s ease}
+.via-splash.hide{opacity:0;pointer-events:none}
+.splash-logo,.onboard-logo{width:76px;height:76px;border-radius:24px;background:var(--via-green);display:grid;place-items:center;font-size:46px;font-weight:900;box-shadow:0 20px 50px rgba(22,163,74,.4);animation:viaPop .5s cubic-bezier(.22,1,.36,1)}
+@keyframes viaPop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.via-onboard{position:fixed;inset:0;z-index:190;background:rgba(7,19,12,.72);backdrop-filter:blur(8px);display:grid;place-items:end center;padding:16px}
+.onboard-card{background:#fff;color:var(--via-ink);width:min(460px,100%);border-radius:28px;padding:28px 24px;text-align:center;box-shadow:var(--via-shadow);animation:viaSheetIn .35s ease}
+.onboard-card .onboard-logo{margin:0 auto 16px}.onboard-card h2{font-size:28px;letter-spacing:-.02em;margin:8px 0}
+.onboard-card p{color:#5b6660;line-height:1.55}.onboard-dots{display:flex;gap:7px;justify-content:center;margin:20px}
+.onboard-dots span{width:8px;height:8px;border-radius:99px;background:#d7ddd9;transition:all .25s}.onboard-dots span.on{width:26px;background:var(--via-green)}
+.via-tools{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:12px;z-index:120;display:flex;gap:8px}
+.via-tools select,.via-tools button{height:40px;border:1px solid rgba(16,24,20,.12);background:rgba(255,255,255,.94);color:var(--via-ink);border-radius:999px;padding:0 13px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.12);display:flex;align-items:center}
+.via-assist-fab{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);z-index:125;border:0;border-radius:999px;background:#101613;color:#fff;padding:13px 17px;font-weight:800;display:flex;gap:8px;align-items:center;box-shadow:0 16px 38px rgba(0,0,0,.28)}
+.via-assistant{position:fixed;right:12px;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:150;max-width:520px;margin-left:auto;background:#fff;color:var(--via-ink);border-radius:26px;box-shadow:var(--via-shadow);padding:16px;animation:viaSheetIn .3s ease}
+.assist-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.assist-msgs{max-height:38dvh;overflow:auto;display:flex;flex-direction:column;gap:9px;padding:4px}
+.assist-msg{max-width:86%;padding:11px 14px;border-radius:18px;line-height:1.45}.assist-msg.bot{background:#eef3f0;align-self:flex-start;border-bottom-left-radius:6px}
+.assist-msg.me{background:var(--via-green);color:#fff;align-self:flex-end;border-bottom-right-radius:6px}
+.assist-quick{display:flex;gap:8px;overflow:auto;padding:10px 0}.assist-quick button{white-space:nowrap;border:1px solid #dfe6e1;background:#fff;border-radius:999px;padding:9px 12px;font-weight:700}
+.via-modal{position:fixed;inset:0;z-index:160;background:rgba(7,19,12,.62);backdrop-filter:blur(6px);display:grid;place-items:end center;padding:12px}
+.via-modal.hidden,.via-assistant.hidden{display:none!important}
+.via-modal-card{background:#fff;color:var(--via-ink);width:min(560px,100%);max-height:92dvh;overflow:auto;border-radius:28px;padding:22px;box-shadow:var(--via-shadow);animation:viaSheetIn .32s ease}
+.via-modal-card label{display:block;font-weight:700;margin:12px 0}.via-modal-card input,.via-modal-card select{margin-top:6px}
+.loyalty-card{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#0b1f14,#14532d);color:#fff;border-radius:20px;padding:18px}
+.loyalty-card small{opacity:.75;text-transform:uppercase;letter-spacing:.08em}.loyalty-card b{display:block;font-size:24px}
+.loyalty-points{text-align:right}.loyalty-points b{font-size:34px}
+.progress{height:10px;background:#e6ece8;border-radius:99px;overflow:hidden;margin:14px 0 6px}.progress span{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#16a34a);border-radius:99px;transition:width .7s ease}
+.avatar-img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.file-btn{cursor:pointer}.switch-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;font-weight:700}
+.funnel{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;text-align:center}.funnel div{background:#f3f6f4;border-radius:16px;padding:14px 6px}.funnel b{display:block;font-size:24px}.funnel small{color:#68736c}
+.hour-heat{display:flex;align-items:end;gap:4px;min-height:92px;padding-top:10px}.hour-heat span{flex:1;background:linear-gradient(180deg,#4ade80,#16a34a);border-radius:7px 7px 3px 3px;position:relative;min-width:8px}
+.hour-heat small{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);color:#68736c;font-size:10px}
+.skeleton{position:relative;overflow:hidden;background:#e9eeeb!important;color:transparent!important}.skeleton:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:viaShimmer 1.2s infinite}
+@keyframes viaShimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+body.via-dark{background:#0b100d;color:#f3f6f4}
+body.via-dark .sheet,body.via-dark .card,body.via-dark .stat-card,body.via-dark .via-modal-card,body.via-dark .via-assistant,body.via-dark .onboard-card{background:#151c17;color:#f3f6f4;border-color:#263129}
+body.via-dark input,body.via-dark select,body.via-dark textarea{background:#0f1511;color:#f3f6f4;border-color:#2b362e}
+body.via-dark .mut{color:#a8b3ab!important}body.via-dark .assist-msg.bot{background:#202a22}
+body.via-dark .bottomnav{background:rgba(13,18,15,.96);color:#f3f6f4}
+@media(max-width:640px){.funnel{grid-template-columns:repeat(3,1fr)}.via-assist-fab span{display:none}.via-assist-fab{padding:14px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

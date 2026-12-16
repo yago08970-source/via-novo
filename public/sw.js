@@ -1,8 +1,8 @@
 // Service worker v5 (Via) — rede primeiro, cache só se offline. Shell do PWA pré-cacheado.
 // Apps separados (/passageiro, /motorista, /admin) têm SW próprio por escopo servido pelo backend;
 // este é o genérico da raiz /.
-const CACHE = 'via-v8';
-const SHELL = ['/', '/index.html', '/styles.css?v=9', '/app.js?v=9', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+const CACHE = 'via-v10';
+const SHELL = ['/', '/index.html', '/styles.css?v=11', '/app.js?v=11', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));
 self.addEventListener('fetch', e => {
