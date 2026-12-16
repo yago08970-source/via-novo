@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=12">
+<link rel="stylesheet" href="/styles.css?v=14">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -116,107 +116,90 @@
   <!-- ============ PASSAGEIRO ============ -->
   <section id="panel-passenger" class="sheet app-screen hidden">
 
-    <!-- Início -->
-    <div class="subpane" data-ppane="ride">
+    <!-- Início (v13: calmo, estilo Uber — mapa + Para onde? + atalhos) -->
+    <div class="subpane calm-home" data-ppane="ride">
       <h2>Para onde vamos?</h2>
+      <div id="pax-weather" class="weather-badge-slot" aria-live="polite"></div>
       <div class="searchbar">
         <div class="srow"><span class="sico"><span class="leg-dot pickup"></span></span><div style="flex:1;min-width:0"><div class="slabel">Origem</div><div class="svalue" id="from-label">— toque no mapa ou use o GPS</div></div>
-          <button class="btn ghost" onclick="useGPS()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg><span>GPS</span></button></div>
+          <button class="btn ghost" onclick="useGPS()" aria-label="Usar minha localização">GPS</button></div>
         <div class="srow"><span class="sico"><span class="leg-dot dest"></span></span><div style="flex:1;min-width:0"><div class="slabel">Destino</div>
-          <input id="dest-input" placeholder="Digite o endereço em Boituva..." autocomplete="off"></div>
+          <input id="dest-input" placeholder="Para onde?" autocomplete="off"></div>
           <button class="btn ghost" onclick="voiceDestination()" aria-label="Falar o destino" title="Falar o destino">Voz</button>
           <button class="btn ghost" onclick="clearDest()" aria-label="Limpar destino">×</button></div>
       </div>
       <div id="dest-suggest" class="suggest"></div>
       <div id="pickup-suggestions" aria-label="Ponto de embarque sugerido"></div>
       <div id="surge-hint" aria-live="polite"></div>
-      <div id="route-alternatives" aria-label="Rotas alternativas"></div>
 
-      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Favoritos</h3>
-      <div class="row" id="fav-list" style="margin:4px 0 2px"></div>
-      <details>
-        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Salvar endereço favorito</summary>
-        <div class="row"><input id="fav-label" placeholder="Favorito: Casa, Trabalho..."><input id="fav-address" placeholder="Endereço do favorito"></div>
-        <button class="btn" onclick="addFavorite()">+ Salvar favorito</button>
-      </details>
-
-      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Recentes</h3>
-      <div id="pax-recents"><p class="mut">Seus destinos recentes aparecem aqui.</p></div>
-
-      <details>
-        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg> Adicionar parada no caminho</summary>
-        <div class="row"><input id="stop-input" placeholder="Endereço da parada em Boituva..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">+ Parada</button></div>
-        <div id="stop-suggest" class="suggest"></div>
-        <div id="stop-list" class="row"></div>
-      </details>
-
-      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="15" r="1.3" fill="currentColor" stroke="none"/></svg> Pagamento</h3>
-      <div class="row">
-        <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option><option value="wallet">Saldo Via (carteira)</option></select>
-        <input id="coupon-input" placeholder="Cupom de desconto (opcional)">
+      <div class="shortcut-row" aria-label="Atalhos">
+        <div id="fav-list" class="shortcut-chips"></div>
+        <div id="pax-suggestions" class="shortcut-chips" aria-label="Sugestões para você"></div>
       </div>
-      <div class="row">
-        <input id="sched-datetime" type="datetime-local" title="Agendar para depois (opcional)">
-        <button class="btn" onclick="scheduleRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Agendar</button>
-      </div>
-      <details>
-        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Corrida para outra pessoa</summary>
-        <div class="row"><input id="third-name" placeholder="Nome de quem vai viajar"><input id="third-phone" placeholder="Telefone dela"></div>
-      </details>
-      <details>
-        <summary>Acessibilidade e entrada</summary>
-        <label>Precisa de ajuda especial?
-          <select id="assistance-flag" aria-label="Ajuda especial">
-            <option value="">Não precisa</option>
-            <option value="cadeira de rodas">Cadeira de rodas</option>
-            <option value="ajuda para embarcar">Ajuda para embarcar</option>
-            <option value="criança / cadeirinha">Criança / cadeirinha</option>
-            <option value="bagagem grande">Bagagem grande</option>
-            <option value="pet no colo">Pet no colo</option>
-          </select></label>
-        <label>Nota da entrada (portão, bloco, referência)
-          <input id="entrance-note" placeholder="Ex.: portão azul, entrada pela lateral"></label>
-      </details>
-      <button class="btn black big" onclick="showCategories()">Ver preços e pedir →</button>
+      <div id="pax-recents" class="recent-list"></div>
+
+      <button id="show-cats-btn" class="btn black big primary-cta" onclick="showCategories()">Ver preços</button>
 
       <div id="category-picker" class="hidden">
         <h3>Escolher uma viagem</h3>
         <div id="category-list"></div>
       </div>
 
+      <details id="ride-options" class="calm-options">
+        <summary>Opções <span class="mut">parada, cupom, agendar e mais</span></summary>
+        <div class="options-body">
+          <h4>Pagamento e cupom</h4>
+          <div class="row">
+            <select id="pay-method" aria-label="Pagamento"><option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option><option value="wallet">Saldo Via (carteira)</option></select>
+            <input id="coupon-input" placeholder="Cupom (opcional)">
+          </div>
+          <h4>Parada no caminho</h4>
+          <div class="row"><input id="stop-input" placeholder="Endereço da parada..." autocomplete="off"><button class="btn" onclick="addStopFromInput()">+ Parada</button></div>
+          <div id="stop-suggest" class="suggest"></div>
+          <div id="stop-list" class="row"></div>
+          <div id="route-alternatives" aria-label="Rotas alternativas"></div>
+          <h4>Agendar para depois</h4>
+          <div class="row">
+            <input id="sched-datetime" type="datetime-local" title="Agendar para depois (opcional)">
+            <button class="btn" onclick="scheduleRide()">Agendar</button>
+          </div>
+          <h4>Corrida para outra pessoa</h4>
+          <div class="row"><input id="third-name" placeholder="Nome de quem vai viajar"><input id="third-phone" placeholder="Telefone dela"></div>
+          <h4>Acessibilidade e entrada</h4>
+          <label>Precisa de ajuda especial?
+            <select id="assistance-flag" aria-label="Ajuda especial">
+              <option value="">Não precisa</option>
+              <option value="cadeira de rodas">Cadeira de rodas</option>
+              <option value="ajuda para embarcar">Ajuda para embarcar</option>
+              <option value="criança / cadeirinha">Criança / cadeirinha</option>
+              <option value="bagagem grande">Bagagem grande</option>
+              <option value="pet no colo">Pet no colo</option>
+            </select></label>
+          <label>Nota da entrada (portão, bloco, referência)
+            <input id="entrance-note" placeholder="Ex.: portão azul, entrada pela lateral"></label>
+          <label class="check"><input id="ride-safety-mode" type="checkbox" onchange="syncSafetyModeCheckbox()"> Modo seguro nesta corrida</label>
+          <h4>Salvar endereço favorito</h4>
+          <div class="row"><input id="fav-label" placeholder="Casa, Trabalho..."><input id="fav-address" placeholder="Endereço do favorito"></div>
+          <button class="btn" onclick="addFavorite()">+ Salvar favorito</button>
+          <h4>Dividir a tarifa</h4>
+          <p class="mut">Divida o valor da corrida atual com outra pessoa pelo telefone dela.</p>
+          <div class="row"><input id="split-phone" placeholder="Telefone de quem vai dividir"><button class="btn" onclick="splitRide()">Dividir</button></div>
+          <p class="mut" id="split-out"></p>
+          <span class="mut" id="share-out"></span>
+        </div>
+      </details>
+
       <div id="pax-live"></div>
       <div id="pax-status"></div>
       <div id="pax-code" class="code hidden">Código de embarque<br><b id="pax-code-num"></b><br><span class="mut">Passe este código ao motorista para a viagem começar.</span></div>
-
-      <h3 class="mini-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/><path d="m9 12 2 2 4-4"/></svg> Segurança e compartilhar</h3>
-      <div class="row">
-        <button class="btn" onclick="shareRide()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg> Compartilhar viagem</button>
-        <button class="btn green" onclick="shareRideWhatsApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg> Enviar no WhatsApp</button>
-        <button id="install-btn" class="btn hidden" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
-        <span class="mut" id="share-out"></span>
-      </div>
-      <div class="row">
-        <a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a>
-        <a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a>
-        <button class="btn" onclick="showPaxTab('account')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8"/><path d="M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.5c2 .6 3.4 2 4.2 4.5"/></svg> Contatos de confiança</button>
-      </div>
-
-      <details id="split-box">
-        <summary><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 19M8.5 16.5 20 5"/></svg> Dividir a tarifa</summary>
-        <p class="mut">Divida o valor da corrida atual com outra pessoa pelo telefone dela.</p>
-        <div class="row"><input id="split-phone" placeholder="Telefone de quem vai dividir"><button class="btn" onclick="splitRide()">Dividir</button></div>
-        <p class="mut" id="split-out"></p>
-      </details>
 
       <div id="pax-chat" class="hidden">
         <h3>Chat com o motorista <span class="mut">(sem mostrar telefone)</span></h3>
         <div id="chat-box" class="chat"></div>
         <div class="row"><input id="chat-input" placeholder="Escreva..."><button class="btn green" onclick="sendChat('passenger')">Enviar</button></div>
-        <div class="row"><a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a><a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a></div>
+        <div class="row"><a class="btn red" href="tel:190">190 Polícia</a><a class="btn red" href="tel:192">192 SAMU</a></div>
       </div>
-
-      <h3>Motoristas próximos</h3>
-      <div id="nearby-drivers"><p class="mut">Use o GPS para ver motoristas próximos no mapa.</p></div>
+      <div id="nearby-drivers" class="hidden" aria-hidden="true"></div>
     </div>
 
     <!-- Atividade -->
@@ -233,6 +216,8 @@
       </details>
       <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Notificações</h3>
       <div id="pax-notif"><p class="mut">Nenhuma notificação.</p></div>
+      <h3>Notificações inteligentes</h3>
+      <div id="pax-smart-notif-history"><p class="mut">Sem avisos inteligentes no momento.</p></div>
     </div>
 
     <!-- Carteira -->
@@ -267,6 +252,16 @@
         <div class="grow"><b id="pax-who">— não logado</b><br>
         <span class="mut">Código de indicação: <b id="pax-refcode">—</b></span></div>
       </div>
+      <nav class="account-menu" aria-label="Conta">
+<button type="button" class="menu-row" onclick="showPaxTab('wallet')"><span class="menu-text"><b>Carteira</b><small>Saldo, cupons e indicação</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Fidelidade')"><span class="menu-text"><b>Fidelidade</b><small>Pontos e cupom automático</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Segurança')"><span class="menu-text"><b>Segurança</b><small>Compartilhar, contatos e emergência</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="openDelivery()"><span class="menu-text"><b>Via Entregas</b><small>Enviar uma encomenda</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="toggleAssistant(true)"><span class="menu-text"><b>Assistente Via</b><small>Ajuda rápida no app</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Configurações')"><span class="menu-text"><b>Idioma, tema e configurações</b><small>Notificações e acessibilidade</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="showPaxTab('help')"><span class="menu-text"><b>Ajuda</b><small>Privacidade e termos</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+      </nav>
+
 
       <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg> Favoritos</h3>
       <div id="fav-list-account" class="row"><p class="mut">Nenhum favorito ainda.</p></div>
@@ -286,10 +281,11 @@
       <p class="mut">O código de embarque aparece na tela Início quando o motorista aceita — só passe o código ao entrar no carro.</p>
       <div class="row"><a class="btn red" href="tel:190"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 190 Polícia</a><a class="btn red" href="tel:192"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg> 192 SAMU</a></div>
 
+      <div id="pax-v12-account"></div>
       <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</h3>
       <div class="row">
         <button class="btn" onclick="requestNotifications()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Ativar notificações</button>
-        <button class="btn" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
+        <button id="install-btn" class="btn hidden" onclick="installApp()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg> Instalar o Via</button>
       </div>
       <p class="mut" id="pax-notif-status"></p>
       <h3>Acessibilidade</h3>
@@ -363,18 +359,15 @@
       <!-- Início -->
       <div class="subpane" data-dpane="offers">
         <div class="row between drv-head"><div class="grow drv-head-text"><b id="drv-name"></b><div class="mut drv-sub" id="drv-sub"></div></div><span id="drv-credit" class="pill ok"></span></div>
+        <div class="drv-today"><span class="mut">Hoje</span> <b id="drv-today-mini">R$ 0,00</b> <span class="mut" id="drv-demand"></span></div>
         <div class="row">
-          <button id="online-btn" class="btn green big online-big" onclick="toggleOnline()">Ficar online</button>
+          <button id="online-btn" class="btn green big online-big primary-cta" onclick="toggleOnline()">Ficar online</button>
         </div>
-        <div class="stat-grid drv-home-stats">
-          <div class="stat-card"><div class="stat-label">Demanda agora</div><div class="stat-value" id="drv-demand">—</div><div class="stat-sub">toque em Demanda no mapa</div></div>
-          <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value" id="drv-goal-mini">—</div><div class="stat-sub" id="drv-goal-mini-sub">defina em Ganhos</div></div>
+        <div id="drv-context" class="context-slot">
+          <div id="drv-weather" class="weather-badge-slot" aria-live="polite"></div>
+          <div id="drv-reposition"></div>
         </div>
-        <button class="btn" onclick="recharge()">+ Recarregar R$ 50 (Pix)</button>
-        <p class="mut">Online = você recebe ofertas. GPS atualiza a cada ~2 s. Sem crédito suficiente você não consegue aceitar corrida.</p>
-
-        <h3>Ofertas de corrida</h3>
-        <div id="drv-offers"><p class="mut">Nenhuma oferta no momento.</p></div>
+        <div id="drv-offers"><p class="mut calm-empty">Nenhuma oferta no momento.</p></div>
 
         <div id="drv-active" class="hidden ride-sheet collapsed" aria-label="Corrida ativa">
           <button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('driver')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button>
@@ -410,8 +403,18 @@
       <div class="subpane hidden" data-dpane="earnings">
         <h2>Meus ganhos</h2>
         <div id="drv-earnings" class="card">Carregando ganhos...</div>
-      <div id="drv-v8-extra"></div>
-        <div id="drv-v9-forecast"></div>
+        <details class="calm-details"><summary>Lucro real e custos</summary>
+          <div id="drv-profit"></div>
+          <div id="drv-maintenance"></div>
+        </details>
+        <details class="calm-details"><summary>Previsão, turno e descanso</summary>
+          <div id="drv-v9-forecast"></div>
+          <div id="drv-shift-plan"></div>
+          <div id="drv-fatigue"></div>
+        </details>
+        <details class="calm-details"><summary>Desempenho e fila do ponto</summary>
+          <div id="drv-v8-extra"></div>
+        </details>
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Ganhos por dia</h3>
         <div id="drv-earnings-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 5H4.5a3.5 3.5 0 0 0 3.7 3.5M16 5h3.5a3.5 3.5 0 0 1-3.7 3.5M12 13v4M8.5 21h7M12 17l-1.8 4h3.6L12 17z"/></svg> Missão</h3>
@@ -428,10 +431,10 @@
           <button class="btn green" onclick="withdrawEarnings()">Solicitar saque</button>
           <div id="drv-withdrawals"><p class="mut">Nenhum saque ainda.</p></div>
         </details>
-        <h3>Detalhe por corrida</h3>
-        <div id="drv-breakdown"><p class="mut">Sem corridas concluídas ainda.</p></div>
-        <h3>Histórico e pagamentos (extrato)</h3>
-        <div id="drv-history"><p class="mut">Sem movimentações.</p></div>
+        <details class="calm-details"><summary>Detalhe por corrida</summary>
+        <div id="drv-breakdown"><p class="mut">Sem corridas concluídas ainda.</p></div></details>
+        <details class="calm-details"><summary>Histórico e pagamentos (extrato)</summary>
+        <div id="drv-history"><p class="mut">Sem movimentações.</p></div></details>
       </div>
 
       <!-- Caixa de entrada -->
@@ -441,6 +444,8 @@
         <div id="drv-promos" class="card"><p class="mut">Nenhuma promoção no momento.</p></div>
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg> Notificações</h3>
         <div id="drv-notif"><p class="mut">Nenhuma notificação.</p></div>
+        <h3>Notificações inteligentes</h3>
+        <div id="drv-smart-notif"><p class="mut">Sem avisos inteligentes no momento.</p></div>
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg> Suporte (falar com o admin)</h3>
         <div id="drv-support-box" class="chat"></div>
         <div class="row"><input id="drv-support-text" placeholder="Escreva sua mensagem..."><button class="btn" onclick="sendSupport('driver')">Enviar</button></div>
@@ -453,6 +458,15 @@
           <div class="avatar big-avatar" id="drv-avatar">?</div>
           <div class="grow" id="drv-profile"><b>Motorista</b></div>
         </div>
+        <nav class="account-menu dark-menu" aria-label="Conta do motorista">
+<button type="button" class="menu-row" onclick="scrollToHeading('Veículo')"><span class="menu-text"><b>Veículo</b><small>Foto, placa e selo elétrico</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Documentos')"><span class="menu-text"><b>Documentos</b><small>CNH, CRLV e validades</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Modo destino')"><span class="menu-text"><b>Modo destino</b><small>Só corridas na sua direção</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Configurações')"><span class="menu-text"><b>Configurações</b><small>Som, voz, categorias e navegação</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="scrollToHeading('Segurança e identidade')"><span class="menu-text"><b>Segurança e identidade</b><small>Selfie, impacto e socorro por voz</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+<button type="button" class="menu-row" onclick="toggleAssistant(true)"><span class="menu-text"><b>Assistente Via</b><small>Ajuda rápida no app</small></span><span class="menu-chev" aria-hidden="true">›</span></button>
+        </nav>
+
 
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1.6-6A2 2 0 0 1 7.5 8.5h9A2 2 0 0 1 18.4 10L20 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7.5" cy="20" r="1.6"/><circle cx="16.5" cy="20" r="1.6"/><path d="M7 12.5h10"/></svg> Veículo</h3>
         <div class="card" id="drv-vehicle"><p class="mut">—</p></div>
@@ -475,6 +489,7 @@
         <p class="mut" id="dest-mode-status"></p>
 
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</h3>
+        <div id="drv-v12-account"></div>
         <label class="check"><input id="set-drv-sound" type="checkbox" checked> Som das ofertas</label>
         <label class="check"><input id="set-drv-voice-alerts" type="checkbox" checked> Avisos falados (nova corrida e navegação)</label>
         <label class="check"><input id="set-drv-voice-commands" type="checkbox" checked> Comandos de voz (aceitar, cheguei, iniciar...)</label>
@@ -525,32 +540,39 @@
 
     <div class="admin-content">
       <div class="subpane" data-apane="overview">
-        <h2>Visão geral</h2>
+        <h2>Operação ao vivo</h2>
         <div id="admin-kpis" class="stat-grid"></div>
-        <div id="admin-stats" class="card">Carregando estatísticas...</div>
-      <h3>Resumo inteligente do dia</h3>
-        <div id="admin-summary"><p class="mut">Gerando resumo…</p></div>
-        <div class="row"><button class="btn" onclick="exportAdminSummary()">Exportar resumo (CSV)</button></div>
-        <h3>Operação ao vivo (matching, surge, segurança)</h3><div id="admin-operations"><p class="mut">Carregando operação…</p></div>
-        <div class="admin-charts">
-          <div>
-            <h3>Receita por dia</h3>
-            <div id="admin-revenue-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
-          </div>
-          <div>
-            <h3>Corridas por dia</h3>
-            <div id="admin-rides-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
-          </div>
-          <div>
-            <h3>Corridas por status</h3>
-            <div id="admin-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
-          </div>
-        </div>
+        <div id="admin-operations"><p class="mut">Carregando operação…</p></div>
         <h3>Mapa ao vivo da frota + calor da demanda</h3>
         <p class="mut">Carrinhos = motoristas online. Círculos laranja = onde houve pedidos recentes (calor da demanda).</p>
         <div id="admin-map" style="height:320px;border-radius:12px"></div>
-        <h3>Histórico de ações do admin</h3>
-        <div id="admin-log"><p class="mut">Sem ações registradas.</p></div>
+        <details class="calm-details admin-more">
+          <summary>Mais análises <span class="mut">resumo, gráficos, identidade e histórico</span></summary>
+          <div id="admin-stats" class="card">Carregando estatísticas...</div>
+          <h3>Resumo inteligente do dia</h3>
+          <div id="admin-summary"><p class="mut">Gerando resumo…</p></div>
+          <div class="row"><button class="btn" onclick="exportAdminSummary()">Exportar resumo (CSV)</button></div>
+          <h3>Central de operações inteligente</h3>
+          <div id="admin-ops"><p class="mut">Carregando análise da operação…</p></div>
+          <h3>Verificação de identidade — fila de revisão</h3>
+          <div id="admin-identity-reviews"><p class="mut">Carregando revisões de identidade…</p></div>
+          <div class="admin-charts">
+            <div>
+              <h3>Receita por dia</h3>
+              <div id="admin-revenue-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+            </div>
+            <div>
+              <h3>Corridas por dia</h3>
+              <div id="admin-rides-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+            </div>
+            <div>
+              <h3>Corridas por status</h3>
+              <div id="admin-chart" class="card"><p class="mut">Sem dados ainda.</p></div>
+            </div>
+          </div>
+          <h3>Histórico de ações do admin</h3>
+          <div id="admin-log"><p class="mut">Sem ações registradas.</p></div>
+        </details>
       </div>
 
       <div class="subpane hidden" data-apane="rides">
@@ -575,6 +597,7 @@
       <div class="subpane hidden" data-apane="drivers">
         <h2>Motoristas</h2>
         <input id="admin-drivers-search" placeholder="Buscar motorista por nome, placa, telefone..." oninput="renderAdminDrivers()">
+        <details class="v12-details"><summary>Fila de revisão de identidade</summary><div id="admin-identity-reviews-drivers"><p class="mut">Carregando…</p></div></details>
         <div id="admin-drivers"><p class="mut">Nenhum motorista.</p></div>
       </div>
 
@@ -695,8 +718,9 @@
   <button data-dtab="account"><span class="ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.6 4.5-5.5 8-5.5s6.5 1.9 8 5.5"/></svg></span>Conta</button>
 </nav>
 
+<div id="v12-modal-root"></div>
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=12"></script>
+<script src="/app.js?v=14"></script>
 </body>
 </html>

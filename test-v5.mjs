@@ -152,7 +152,7 @@ for (const [route, app, manifest] of [['/passageiro', 'passenger', 'manifest-pas
   check('manifest ' + route, m.status === 200 && mj.start_url === route && mj.scope === route && /Via/.test(mj.name), mj.name + ' ' + mj.start_url);
   const sw = await fetch(BASE + route + '/sw.js');
   const swText = await sw.text();
-  check('service worker ' + route, sw.status === 200 && swText.includes('via-' + route.slice(1) + '-v10'));
+  check('service worker ' + route, sw.status === 200 && swText.includes('via-' + route.slice(1) + '-v13'));
 }
 let root = await fetch(BASE + '/');
 check('raiz / serve 200', root.status === 200);

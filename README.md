@@ -405,3 +405,101 @@ Limites honestos: trânsito ao vivo/faixas de navegação exigem chave paga Goog
 - **Sem sobreposições:** badge fora do motorista/mobile, idioma/tema dentro
   do topbar, assistente acessível pela Conta (sem FAB sobre sheet/nav).
 - Assets `v12`, service worker `via-v11`, versão `11.0.0`, teste `test-v11.mjs`.
+
+## v12 — IA e segurança (clima, impacto, fadiga, identidade, ops)
+
+- **Clima inteligente:** Open-Meteo (grátis, sem chave) para Boituva, cache de
+  15 min, fallback honesto sem derrubar o app. Chuva entra na previsão de
+  demanda (`rainFactor`); dinâmico de chuva só se o admin ligar
+  (`rainSurgeEnabled`, teto configurável) — sugestão sempre visível.
+- **Impacto/acidente:** acelerômetro (opt-in, só em corrida) + queda de
+  velocidade → "Você está bem?" com 15s → sem resposta ou pedido de ajuda
+  alerta o admin com localização, link de acompanhamento e contatos de
+  confiança. Incidentes no painel admin.
+- **Fadiga:** horas contínuas/hoje/semana, aviso e limite configuráveis,
+  pausa com cronômetro que zera a jornada contínua, auto-checagem de sono.
+- **Identidade sem biometria:** selfie em 2 quadros com movimento pedido e
+  documento (CNH/CRLV/RG) vão para revisão humana do admin — sem
+  reconhecimento facial nem template biométrico. Selo de verificado,
+  validade do documento e pedido de nova verificação.
+- **Chat seguro:** bloqueio de telefone/WhatsApp/e-mail antes da viagem
+  (configurável), toxicidade/ameaça/assédio marcados e avisados ao admin,
+  sentimento das avaliações por regras no admin.
+- **Modo segurança reforçada (opt-in):** preferência por motoristas bem
+  avaliados/experientes/verificados no matching (transparente no log),
+  código obrigatório, compartilhamento automático, RideCheck mais sensível
+  e nota preventiva ao motorista. Nunca infere gênero.
+- **IA de operação:** falta de motoristas por zona, sugestão de incentivo
+  com aplicação em 1 toque (bônus creditado 1×/corrida na zona), auto-pausa
+  de conta com sinais antifraude repetidos, briefing diário com ações,
+  previsão de aceitação/risco de cancelamento por oferta e reposicionamento
+  inteligente com rota.
+- **Manutenção e lucro real:** odômetro alimentado pelas corridas,
+  vencimentos óleo/pneu/freio/revisão, custos do veículo, custo/km e lucro
+  real (bruto − combustível − manutenção) hoje/semana/mês.
+- **Personalização:** destinos/horários frequentes do passageiro, plano de
+  turno do motorista e notificações inteligentes (chuva, meta, documento,
+  fadiga, dinâmico perto).
+- **Socorro por voz (opt-in):** reconhecimento no aparelho/navegador só
+  durante a viagem procura frases de socorro e alerta o admin em silêncio;
+  a transcrição não é guardada e não há gravação contínua enviada.
+- Assets `v13`, service worker `via-v12`, versão `12.0.0`, teste `test-v12.mjs`.
+
+Limites honestos: biometria/reconhecimento facial real e checagem
+criminal/Senatran/Serasa exigem serviço contratado (aqui é revisão humana);
+trânsito ao vivo exige chave paga; push com app fechado exige Firebase/VAPID;
+Pix/cartão automáticos exigem gateway; APK exige conta de desenvolvedor;
+ligação WebRTC pode precisar de TURN pago em rede fechada; clima, voz e
+acelerômetro dependem de rede/navegador/permissões do aparelho.
+
+## v13 — Modo prático e profissional (estilo Uber)
+
+A tecnologia na prática é o layout: fácil de usar, calmo, profissional.
+Uma tela = uma decisão. Mapa manda, sheet só com o próximo passo, no
+máximo 1 botão primário visível, texto mínimo. Nada foi removido — o
+avançado saiu da superfície e mora atrás de **Opções** (corrida),
+**Conta** (lista estilo Uber) e expansíveis fechados.
+
+- **Passageiro:** home = mapa + "Para onde?" + até 2 atalhos
+  (favoritos/recentes/sugestões) + nav inferior. Clima vira selinho
+  discreto só com chuva. Fluxo em passos: destino → **Ver preços** →
+  categorias (preço limpo; detalhamento só na selecionada;
+  pagamento numa linha, tocar abre Opções) → **Confirmar** →
+  procurando → motorista a caminho (ETA + placa) → viagem →
+  avaliação. Parada, cupom, agendar, terceiro, assistência, modo
+  seguro, rotas alternativas, salvar favorito e dividir tarifa ficam
+  em **Opções**, fechado por padrão.
+- **Motorista:** home = mapa + ganho de hoje numa linha + botão grande
+  **Ficar online** (online: "Você está online", aguardando corridas).
+  No máximo 1 dica contextual fina (chuva ou onde se posicionar).
+  Oferta enxuta: valor, tempo até o passageiro, destino,
+  **Aceitar/Recusar** — previsão, risco e contraproposta em
+  **Mais opções**. Corrida ativa mantém a barra compacta v9.
+  Ganhos: número de hoje grande, gráfico e lista; lucro real,
+  manutenção, previsão/turno/descanso, desempenho/fila, detalhe por
+  corrida e extrato em expansíveis fechados.
+- **Contas em lista** (ícone + título + chevron): passageiro —
+  Carteira, Fidelidade, Segurança, Via Entregas, Assistente,
+  Idioma/tema/configurações, Ajuda; motorista — Veículo,
+  Documentos, Modo destino, Configurações, Segurança e identidade,
+  Assistente.
+- **Admin:** primeira tela = operação ao vivo limpa (KPIs +
+  operação + mapa da frota); resumo, gráficos, identidade e
+  histórico em **Mais análises**.
+- Hierarquia Uber: título 26px bold, secundário cinza, números
+  tabulares, primário 56px, alvos 48px+, transições suaves,
+  acessibilidade e idiomas mantidos. Regressão do print v11
+  (sobreposições, controles 44px, mapa visível) travada por teste.
+
+### Auditoria de toques
+
+- **Pedir corrida: ≤4 toques** a partir da home — tocar no destino
+  (ou atalho) → **Ver preços** → categoria → **Confirmar Via …**.
+  Origem por GPS/mapa não conta como passo extra de formulário.
+- **Ficar online: 1 toque** no botão grande da home do motorista.
+- **Aceitar corrida: 1 toque** em **Aceitar** na oferta sobre o mapa.
+- Recusar, cancelar, cheguei/iniciar/finalizar: 1 toque cada, sem
+  rolar a tela nem abrir menu.
+
+Assets `v14`, service worker `via-v13`, versão `13.0.0`,
+teste `test-v13.mjs`. Publicar v12+v13 juntos.

@@ -79,18 +79,18 @@ check('assistente/modal acima do sheet e da nav',
   styles.includes('.via-assistant{z-index:3700') && styles.includes('.via-modal{z-index:3800}'));
 check('topbar mobile sem estourar (360px)',
   styles.includes('@media (max-width:560px)') && styles.includes('.top-switch span{display:none}'));
-check('assets v12 / SW via-v11',
-  indexHtml.includes('/app.js?v=12') && indexHtml.includes('/styles.css?v=12') &&
-  sw.includes("const CACHE = 'via-v11'") && sw.includes('/app.js?v=12'));
+check('assets v14 / SW via-v13',
+  indexHtml.includes('/app.js?v=14') && indexHtml.includes('/styles.css?v=14') &&
+  sw.includes("const CACHE = 'via-v13'") && sw.includes('/app.js?v=14'));
 
 // HTTP: apps, health, overview sem hash, estilos do mapa acessíveis
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 com assets v12 + loading do mapa',
-    r.status === 200 && t.includes('/app.js?v=12') && t.includes('map-loading'));
+  check(path + ' 200 com assets v14 + loading do mapa',
+    r.status === 200 && t.includes('/app.js?v=14') && t.includes('map-loading'));
 }
 const health = await (await fetch(BASE + '/api/health')).json();
-check('health versão 11.0.0', health.ok && health.version === '11.0.0' && health.db === 'ok');
+check('health versão 13.0.0', health.ok && health.version === '13.0.0' && health.db === 'ok');
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));
 for (const style of ['dark', 'liberty']) {

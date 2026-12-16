@@ -62,7 +62,7 @@ async function api(path, method = 'GET', body) {
     throw e;
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+  if (!r.ok) { const err = new Error(j.error || j.message || ('Erro ' + r.status)); err.status = r.status; err.code = j.code || j.errorCode || null; err.data = j; throw err; }
   return j;
 }
 function idemKey(prefix) {
@@ -564,7 +564,7 @@ function useGPS() {
     catch { setFrom(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`); }
   }, () => toast('Permita o GPS para usar sua localização.'));
 }
-function clearDest() { to = null; if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
+function clearDest() { to = null; if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden'); if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
 
 // Busca de endereço (Nominatim) com sugestões ao digitar.
 let destTimer = null;
@@ -822,10 +822,12 @@ async function showCategories() {
       <div class="cat-desc">${c.description} • ${km.toFixed(1).replace('.', ',')} km${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}</div>${breakdown}</div>
       <div class="cat-side"><div class="cat-price">${BRL(total)}</div></div></div>`;
   }).join('')
-    + `<div class="pay-line">${icon('cash')}<span>Pagamento: <b>${({ pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', wallet: 'Saldo Via' })[$('pay-method').value] || 'Pix'}</b></span><span class="mut">troque acima, se quiser</span></div>
+    + `<div class="pay-line" role="button" tabindex="0" onclick="openRideOptions()" aria-label="Trocar pagamento ou cupom">${icon('cash')}<span>Pagamento: <b>${({ pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', wallet: 'Saldo Via' })[$('pay-method').value] || 'Pix'}</b></span><span class="mut">tocar para trocar</span></div>
        <button id="confirm-ride-btn" class="btn black big confirm-ride" onclick="requestRide(selectedCat ? selectedCat.id : ${cats[0] ? cats[0].id : 1})">Confirmar Via ${cats[0] ? cats[0].name : ''}</button>`;
   if (cats[0]) selectCategory(cats[0].id, cats[0].name);
   $('category-picker').classList.remove('hidden');
+  if ($('show-cats-btn')) $('show-cats-btn').classList.add('hidden');
+  $('category-picker').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 async function requestRide(categoryId) {
   if (!passenger) return toast('Entre na sua conta para pedir a corrida.');
@@ -833,7 +835,7 @@ async function requestRide(categoryId) {
     const { ride, dispatched, discountCents } = await api('/api/rides/request', 'POST', {
       passengerId: passenger.id, categoryId, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng,
       fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value,
-      couponCode: $('coupon-input').value.trim(), quoteToken: quoteInfo && quoteInfo.quoteToken, thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops, assistanceFlag: $('assistance-flag') ? $('assistance-flag').value : '', entranceNote: $('entrance-note') ? $('entrance-note').value.trim() : '', routeAlternative: selectedAlternative ? { id:selectedAlternative.id, label:selectedAlternative.label, distanceKm:selectedAlternative.distanceKm, durationMin:selectedAlternative.durationMin, geometry:selectedAlternative.geometry } : null, pickupSuggestion: window.__pickupSuggestion || null });
+      couponCode: $('coupon-input').value.trim(), quoteToken: quoteInfo && quoteInfo.quoteToken, thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops, assistanceFlag: $('assistance-flag') ? $('assistance-flag').value : '', entranceNote: $('entrance-note') ? $('entrance-note').value.trim() : '', routeAlternative: selectedAlternative ? { id:selectedAlternative.id, label:selectedAlternative.label, distanceKm:selectedAlternative.distanceKm, durationMin:selectedAlternative.durationMin, geometry:selectedAlternative.geometry } : null, pickupSuggestion: window.__pickupSuggestion || null, safetyMode: !!($('ride-safety-mode') && $('ride-safety-mode').checked) });
     setRideId(ride.id); followCar = true; updateFollowBtn();
     $('pax-status').innerHTML = `<div class="card">Corrida #${ride.id} pedida — <b>${BRL(ride.fareCents)}</b>${discountCents ? ' (desconto ' + BRL(discountCents) + ')' : ''} • ${ride.distanceKm.toFixed(1)} km<br>
       ${dispatched ? 'Despachada para o motorista mais próximo: <b>' + dispatched.driverName + '</b> (' + dispatched.distanceKm + ' km de você).' : 'Nenhum motorista online no momento — aguardando.'}
@@ -883,6 +885,22 @@ async function rateRide(id, r, stars) {
   const tags = [...document.querySelectorAll('.rate-tag:checked')].map(x => x.value);
   const comment = $('rate-comment') ? $('rate-comment').value.trim() : '';
   try { await api(`/api/rides/${id}/rate`, 'POST', { role: r, stars, tags, comment }); toast('Obrigado pela avaliação!'); } catch (e) { toast(e.message); }
+}
+
+// ---- v13: modo prático (helpers de superfície calma) ----
+function openRideOptions() {
+  const d = $('ride-options'); if (!d) return;
+  d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function scrollToHeading(text) {
+  const panes = document.querySelectorAll('.subpane:not(.hidden) h3, .subpane:not(.hidden) summary');
+  for (const el of panes) {
+    if (el.textContent.trim().startsWith(text)) {
+      const det = el.closest('details'); if (det) det.open = true;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+    }
+  }
+  const loy = $('via-loyalty'); if (text === 'Fidelidade' && loy) loy.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ---- motorista ----
@@ -952,6 +970,7 @@ async function loadEarnings() {
         <div class="stat-card"><div class="stat-label">Meta do dia</div><div class="stat-value">${e.goalProgressPct || 0}%</div><div class="stat-sub">de ${BRL(e.goalCents || 20000)}</div></div>
       </div>
       <div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
+    if ($('drv-today-mini')) $('drv-today-mini').textContent = BRL(e.day || 0);
     renderDriverEarningsExtra(e); renderDriverForecast(e);
     if ($('drv-goal') && e.goalCents) $('drv-goal').value = Math.round(e.goalCents / 100);
     $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${escHtml(t.label)}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
@@ -996,7 +1015,7 @@ function renderDriverOffers(offers) {
   // nunca como card embaixo do mapa.
   box.classList.toggle('map-overlay', offers.length > 0);
   document.body.classList.toggle('has-offer', offers.length > 0);
-  if (!offers.length) { box.innerHTML = emptyState('inbox', 'Nenhuma oferta no momento. Fique online para receber corridas.'); return; }
+  if (!offers.length) { box.innerHTML = '<p class="mut calm-empty">' + (driver && driver.online ? 'Você está online. Aguardando corridas…' : 'Fique online para receber corridas.') + '</p>'; return; }
   box.innerHTML = offers.map(o => {
     const timeoutSec = (overview && overview.settings && overview.settings.offerTimeoutSec) || 30;
     const deadline = new Date(o.createdAt).getTime() + timeoutSec * 1000;
@@ -1018,21 +1037,22 @@ function renderDriverOffers(offers) {
         <div class="offer-leg"><span class="leg-dot pickup"></span><span>${o.fromLabel}</span></div>
         <div class="offer-leg"><span class="leg-dot dest"></span><span>${o.toLabel}</span></div>
       </div>
-      <div class="offer-chips">
-        <span class="chip-stat">${icon('map')} Viagem ${o.distanceKm.toFixed(1).replace('.', ',')} km</span>
-        <span class="chip-stat">${icon('clock')} ~${o.durationMin} min</span>
-        <span class="chip-stat">${icon('cash')} ${paymentLabel(o.payment)}</span>
-        ${o.assistanceFlag ? '<span class="chip-stat">' + icon('shield') + ' ' + o.assistanceFlag + '</span>' : ''}
-        ${o.riskLevel === 'alto' ? '<span class="chip-stat">Risco alto — confira o código</span>' : ''}
-      </div>
+      <div class="offer-meta">${o.distanceKm.toFixed(1).replace('.', ',')} km • ~${o.durationMin} min • ${paymentLabel(o.payment)}${o.assistanceFlag ? ' • ' + o.assistanceFlag : ''}${o.safetyMode ? ' • <b>Modo seguro</b>' : ''}</div>
+      ${o.safetyNote ? '<div class="offer-safety-note"><b>Nota preventiva de segurança:</b> ' + escHtml(o.safetyNote) + '</div>' : (o.safetyMode ? '<div class="offer-safety-note"><b>Modo seguro:</b> confirme o código de embarque, mantenha a viagem no app e dirija com atenção redobrada.</div>' : '')}
       <div class="offer-actions">
         <button class="btn offer-decline" onclick="declineOffer(${o.id})">Recusar</button>
         <button class="btn green offer-accept" onclick="acceptOffer(${o.id})">Aceitar</button>
       </div>
-      <div class="row offer-counter">
-        <input id="counter-${o.id}" type="number" inputmode="decimal" placeholder="Contraproposta R$">
-        <button class="btn ghost" onclick="counterOffer(${o.rideId},${o.id})">Contrapropor</button>
-      </div></div>`;
+      <details class="offer-more"><summary>Mais opções</summary>
+        <div class="offer-more-body">
+          ${o.riskLevel === 'alto' ? '<p class="mut">Risco alto — confira o código de embarque.</p>' : ''}
+          ${o.acceptancePct != null ? '<p class="mut">Chance de aceitação ' + Math.round(o.acceptancePct) + '%' + (o.cancellationRiskPct != null ? ' • risco de cancelamento ' + Math.round(o.cancellationRiskPct) + '%' : '') + '</p>' : ''}
+          <div class="row offer-counter">
+            <input id="counter-${o.id}" type="number" inputmode="decimal" placeholder="Contraproposta R$">
+            <button class="btn ghost" onclick="counterOffer(${o.rideId},${o.id})">Contrapropor</button>
+          </div>
+        </div>
+      </details></div>`;
   }).join('');
   // Contagem viva de 1 em 1 segundo (anel + número), sem esperar o polling.
   if (offerCountdownTimer) clearInterval(offerCountdownTimer);
@@ -1088,8 +1108,15 @@ async function sendChat(who) {
   const input = who === 'passenger' ? $('chat-input') : $('chat-input-drv');
   const text = input.value.trim(); if (!text) return;
   const senderId = who === 'passenger' ? passenger.id : driver.id;
-  try { await api(`/api/rides/${rideId}/messages`, 'POST', { senderRole: who, senderId, text }); input.value = ''; }
-  catch (e) { toast(e.message); }
+  try {
+    const r = await api(`/api/rides/${rideId}/messages`, 'POST', { senderRole: who, senderId, text });
+    input.value = '';
+    if (r && (r.warning || r.flagged)) toast(r.warning || 'Atenção: mantenha a conversa dentro do Via, sem compartilhar telefone ou contatos externos.');
+  } catch (e) {
+    if (e.status === 422 || e.code === 'contact-blocked' || /contato|telefone/i.test(e.message || ''))
+      toast('Mensagem bloqueada: por segurança, não compartilhe telefone, WhatsApp ou contatos fora do Via.');
+    else toast(e.message);
+  }
 }
 
 // ---- admin ----
@@ -1113,7 +1140,7 @@ async function refreshAdmin() {
     renderAdminDrivers(); renderAdminPassengers(); renderAdminRides();
     $('admin-transactions').innerHTML = overview.transactions.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${escHtml(t.label)}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
     $('admin-log').innerHTML = (overview.adminLog || []).map(l => `<div class="card">${l.action} — ${l.details}<br><span class="mut">${l.createdAt}</span></div>`).join('') || '<p class="mut">Sem ações registradas.</p>';
-    loadAdminReports(); loadAdminSupport(); loadAdminOperations();
+    loadAdminReports(); loadAdminSupport(); loadAdminOperations(); if (typeof loadAdminOpsV12 === 'function') loadAdminOpsV12(); if (typeof loadAdminIdentityReviews === 'function') loadAdminIdentityReviews();
     renderAdminMap();
   } catch (e) { toast(e.message); }
 }
@@ -1724,13 +1751,13 @@ async function loadRecents() {
   try {
     const r = await api(`/api/passengers/${passenger.id}/recents`);
     const list = Array.isArray(r) ? r : (r.recents || r.destinations || []);
-    $('pax-recents').innerHTML = list.slice(0, 6).map(x => {
+    $('pax-recents').innerHTML = list.slice(0, 2).map(x => {
       const label = x.label || x.address || x.toLabel || 'Destino';
       const lat = x.lat ?? x.toLat, lng = x.lng ?? x.toLng;
       const click = (lat != null && lng != null)
         ? `onclick="useFavorite(${lat},${lng},'${String(label).replace(/'/g, '')}')"` : '';
       return `<button class="recent-row" ${click}><span class="recent-ico">" + icon('clock') + "</span><span class="grow">${label}</span><span aria-hidden="true">→</span></button>`;
-    }).join('') || '<p class="mut">Seus destinos recentes aparecem aqui.</p>';
+    }).join('') || '';
   } catch {}
 }
 function renderTrustedContacts() {
@@ -1999,7 +2026,8 @@ function renderAdminDrivers() {
   $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${statusLabel(d.status)}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${vehicleLabel(d.vehicleType)} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
       ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
       <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
-      <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button></div>`).join('')
+      <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button>
+      <button class="btn" onclick="requestIdentityRecheck('driver',${d.id})">Pedir nova verificação de identidade</button></div>`).join('')
     || '<p class="mut">Nenhum motorista encontrado.</p>';
 }
 function renderAdminPassengers() {
@@ -2496,6 +2524,7 @@ function renderDriverForecast(e) {
     <div class="forecast-hours">${(f.next3Hours || []).map(h =>
       `<div class="forecast-hour"><small>${h.label}</small><b>${h.surgeLabel}</b><small>demanda ${h.demandLevel}<br>~${h.expectedRides} pedidos</small></div>`).join('')}</div>
     ${f.goalOptimizer ? '<p>' + f.goalOptimizer.text + '</p>' : ''}
+    ${(f.weather || f.rainFactor != null) ? '<p><b>Clima:</b> ' + escHtml((f.weather && (f.weather.condition || f.weather.description)) || '—') + ((f.weather && (f.weather.tempC ?? f.weather.temperature) != null) ? ' • ' + Math.round(f.weather.tempC ?? f.weather.temperature) + ' °C' : '') + (f.rainFactor != null ? ' • fator de chuva ' + Number(f.rainFactor).toFixed(2).replace('.', ',') + 'x na demanda' : '') + '</p>' : ''}
     <p class="mut" style="color:#9a9a9a">Previsão por ${f.basis}.</p></div>`;
 }
 // ---- resumo inteligente do admin ----
@@ -2816,3 +2845,832 @@ function injectViaV10(){
   if('setAppBadge' in navigator){try{navigator.setAppBadge(0);}catch{}}
 }
 setTimeout(injectViaV10, 50);
+
+
+// ============================================================
+// v12 — clima, detecção de impacto, fadiga, identidade,
+// modo seguro, operações do admin, manutenção/lucro real,
+// personalização e escuta de socorro (tudo opt-in quando
+// envolve sensor/microfone; sem reconhecimento facial).
+// ============================================================
+const v12Esc = escHtml;
+const v12Num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : (d == null ? null : d); };
+const v12First = (o, keys) => { if (!o) return null; for (const k of keys) if (o[k] != null) return o[k]; return null; };
+const v12List = v => Array.isArray(v) ? v : (v && Array.isArray(v.items) ? v.items : []);
+function v12Cents(v) { // aceita centavos (inteiro grande) ou reais
+  const n = v12Num(v); if (n == null) return null;
+  return Math.abs(n) >= 1000 || Number.isInteger(n) ? Math.round(n) : Math.round(n * 100);
+}
+function v12Money(v) { const c = v12Cents(v); return c == null ? '—' : BRL(c); }
+function v12Pref(key) { try { return localStorage.getItem(key) === '1'; } catch { return false; } }
+function v12SetPref(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch {} }
+function v12Me(roleName) { return roleName === 'driver' ? driver : passenger; }
+function v12ActiveRide() {
+  if (!rideId) return null;
+  const st = (lastLive && lastLive.ride && lastLive.ride.state) || window.__drvActiveStatus || null;
+  const fromOverview = overview && overview.rides ? overview.rides.find(r => r.id === rideId) : null;
+  const status = (fromOverview && fromOverview.status) || st;
+  const activeStates = ['accepted', 'arrived', 'in_progress', 'enroute', 'arriving'];
+  if (status && !activeStates.includes(status)) return null;
+  if (!status && !fromOverview) return null;
+  return fromOverview || { id: rideId, status };
+}
+function v12Modal(html) {
+  const root = $('v12-modal-root'); if (!root) return;
+  root.innerHTML = '<div class="via-modal v12-modal" role="dialog" aria-modal="true"><div class="via-modal-card">' + html + '</div></div>';
+}
+function closeV12Modal() { const root = $('v12-modal-root'); if (root) root.innerHTML = ''; stopIdentityCamera(); }
+
+// ---------- 1. Clima ----------
+let v12Weather = null;
+function weatherHtml(w) {
+  // v13: clima é selinho discreto — só aparece com chuva/alerta.
+  if (!w) return '';
+  const temp = v12First(w, ['tempC', 'temperatureC', 'temperature', 'temp']);
+  const cond = v12First(w, ['condition', 'description', 'summary', 'label']) || '';
+  const rain = v12First(w, ['rainProbabilityPct', 'rainProbability', 'rainChancePct', 'precipProbabilityPct', 'precipitationProbability']);
+  const rainPct = rain == null ? null : Math.round(Number(rain) <= 1 ? Number(rain) * 100 : Number(rain));
+  const raining = w.isRaining || w.raining || /chuva|chovendo|temporal/i.test(String(cond));
+  if (!raining && !(rainPct != null && rainPct >= 50) && !w.alert && !w.warning) return '';
+  const label = raining ? 'Chovendo em Boituva' : 'Chance de chuva ' + rainPct + '%';
+  return '<div class="weather-badge" role="status">' + icon('bolt') + '<span><b>' + v12Esc(label) + '</b>' +
+    (temp != null ? ' • ' + Math.round(Number(temp)) + ' °C' : '') +
+    ' — demanda pode subir, saia com antecedência.</span></div>';
+}
+async function loadWeatherV12() {
+  try { v12Weather = await api('/api/weather'); }
+  catch { v12Weather = v12Weather || { condition: 'Clima indisponível', fallback: true }; }
+  const html = weatherHtml(v12Weather && v12Weather.weather ? v12Weather.weather : v12Weather);
+  ['pax-weather', 'drv-weather'].forEach(id => { if ($(id)) $(id).innerHTML = html; });
+  return v12Weather;
+}
+
+// ---------- 2. Detecção de impacto (função pura, testável) ----------
+function detectCrashImpact(samples, speed) {
+  if (!Array.isArray(samples) || !samples.length) return false;
+  const mags = samples.map(s => {
+    if (typeof s === 'number') return Math.abs(s);
+    if (!s) return 0;
+    if (s.magnitude != null) return Math.abs(Number(s.magnitude) || 0);
+    const x = Number(s.x) || 0, y = Number(s.y) || 0, z = Number(s.z) || 0;
+    return Math.sqrt(x * x + y * y + z * z);
+  }).filter(n => Number.isFinite(n));
+  if (!mags.length) return false;
+  const peak = Math.max.apply(null, mags);
+  const sorted = mags.slice().sort((a, b) => a - b);
+  const baseline = sorted[Math.floor(sorted.length / 4)] || 9.8; // quartil inferior: não sobe junto com o pico
+  let speedBefore = null, speedAfter = null;
+  if (typeof speed === 'number') speedBefore = speed;
+  else if (speed && typeof speed === 'object') {
+    speedBefore = v12First(speed, ['speedBeforeKmh', 'beforeKmh', 'speedKmh', 'before']);
+    speedAfter = v12First(speed, ['speedAfterKmh', 'afterKmh', 'after']);
+  }
+  const suddenStop = speedBefore != null && speedAfter != null &&
+    Number(speedBefore) >= 20 && Number(speedAfter) <= Math.max(5, Number(speedBefore) * 0.35);
+  const moving = speedBefore == null || Number(speedBefore) >= 10;
+  if (peak >= 45) return true;                                    // impacto forte
+  if (peak >= 32 && peak - baseline >= 18 && moving) return true; // pico brusco em movimento
+  if (peak >= 25 && suddenStop) return true;                      // pico + parada repentina
+  return false;
+}
+window.__viaDetectCrash = detectCrashImpact;
+
+let crashListening = false, crashSamples = [], crashCooldownUntil = 0, crashIncident = null, crashTimer = null;
+function crashOptIn(roleName) { return v12Pref('via_crash_optin_' + roleName); }
+async function setCrashOptIn(roleName, input) {
+  const on = !!input.checked;
+  if (on && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const r = await DeviceMotionEvent.requestPermission();
+      if (r !== 'granted') { input.checked = false; return toast('Permissão de movimento negada. A detecção de impacto ficou desligada.'); }
+    } catch { input.checked = false; return toast('Não foi possível pedir a permissão de movimento neste aparelho.'); }
+  }
+  v12SetPref('via_crash_optin_' + roleName, on);
+  toast(on ? 'Detecção de impacto ligada. Ela só funciona durante a corrida.' : 'Detecção de impacto desligada.');
+  syncCrashListener();
+}
+function onDeviceMotionV12(e) {
+  const a = e.accelerationIncludingGravity || e.acceleration;
+  if (!a) return;
+  crashSamples.push({ x: a.x || 0, y: a.y || 0, z: a.z || 0, t: Date.now() });
+  crashSamples = crashSamples.filter(s => Date.now() - s.t < 3000).slice(-120);
+  if (Date.now() < crashCooldownUntil || crashIncident) return;
+  const ride = v12ActiveRide(); if (!ride) return;
+  const drv = overview && overview.drivers && ride.driverId ? overview.drivers.find(d => d.id === ride.driverId) : null;
+  const speedKmh = (drv && drv.speedKmh != null) ? drv.speedKmh : (lastLive && lastLive.speedKmh != null ? lastLive.speedKmh : null);
+  if (detectCrashImpact(crashSamples, speedKmh)) {
+    crashCooldownUntil = Date.now() + 120000;
+    const peak = Math.max.apply(null, crashSamples.map(s => Math.sqrt(s.x * s.x + s.y * s.y + s.z * s.z)));
+    reportCrashV12(peak, speedKmh);
+  }
+}
+function syncCrashListener() {
+  const roleName = appMode === 'driver' ? 'driver' : 'passenger';
+  const should = crashOptIn(roleName) && !!v12ActiveRide() && !!v12Me(roleName);
+  if (should && !crashListening) { window.addEventListener('devicemotion', onDeviceMotionV12); crashListening = true; }
+  if (!should && crashListening) { window.removeEventListener('devicemotion', onDeviceMotionV12); crashListening = false; crashSamples = []; }
+}
+async function reportCrashV12(peak, speedKmh) {
+  const roleName = appMode === 'driver' ? 'driver' : 'passenger';
+  const me = v12Me(roleName); if (!me) return;
+  let incident = { id: null };
+  try {
+    incident = await api('/api/incidents/crash', 'POST', {
+      role: roleName, userId: me.id, rideId, peak: Math.round(peak * 10) / 10,
+      speedKmh: speedKmh == null ? null : speedKmh,
+      lat: myPos ? myPos.lat : null, lng: myPos ? myPos.lng : null,
+      detectedAt: new Date().toISOString()
+    });
+  } catch { /* mesmo sem servidor, mostra a checagem local */ }
+  crashIncident = incident.incident || incident;
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  let left = 15;
+  const render = () => v12Modal(
+    '<h2>Você está bem?</h2>' +
+    '<p>Detectamos um impacto forte durante a corrida. Se estiver tudo bem, confirme abaixo. ' +
+    'Se ninguém responder em <b>' + left + 's</b>, vamos escalar o alerta para a central do Via.</p>' +
+    '<div class="crash-count" aria-live="polite">' + left + '</div>' +
+    '<button class="btn green big" onclick="respondCrashV12(true)">Estou bem</button>' +
+    '<button class="btn red big" onclick="respondCrashV12(false)">Preciso de ajuda</button>');
+  render();
+  clearInterval(crashTimer);
+  crashTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) { clearInterval(crashTimer); escalateCrashV12('sem-resposta'); }
+    else render();
+  }, 1000);
+}
+async function respondCrashV12(ok) {
+  clearInterval(crashTimer);
+  const id = crashIncident && crashIncident.id;
+  if (id) { try { await api('/api/incidents/' + id + '/respond', 'POST', { response: ok ? 'ok' : 'help', ok }); } catch {} }
+  if (ok) { crashIncident = null; closeV12Modal(); toast('Que bom que você está bem. Alerta encerrado.'); return; }
+  escalateCrashV12('pediu-ajuda');
+}
+async function escalateCrashV12(reason) {
+  clearInterval(crashTimer);
+  const id = crashIncident && crashIncident.id;
+  if (id) { try { await api('/api/incidents/' + id + '/escalate', 'POST', { reason }); } catch {} }
+  showEmergencyScreenV12(reason);
+}
+function showEmergencyScreenV12(reason) {
+  const ride = v12ActiveRide();
+  const contacts = (trustedContacts || []).map(c => '<div class="card">' + v12Esc(c.name) + ' — ' + v12Esc(c.phone || '') + '</div>').join('');
+  v12Modal(
+    '<h2>Ajuda a caminho</h2>' +
+    '<p>' + (reason === 'sem-resposta'
+      ? 'Não tivemos resposta após o impacto, então o alerta foi escalado para a central do Via com os dados da corrida.'
+      : 'Seu pedido de ajuda foi enviado para a central do Via com os dados da corrida.') + '</p>' +
+    (ride ? '<p>Corrida <b>#' + ride.id + '</b>' + (ride.fromLabel ? '<br>' + v12Esc(ride.fromLabel) + ' → ' + v12Esc(ride.toLabel || '') : '') + '</p>' : '') +
+    '<div class="row"><a class="btn red big" href="tel:190">190 Polícia</a><a class="btn red big" href="tel:192">192 SAMU</a></div>' +
+    '<div class="row"><button class="btn" onclick="shareRide()">Compartilhar viagem ao vivo</button>' +
+    '<button class="btn" onclick="openSafetyToolkit()">Abrir escudo de segurança</button></div>' +
+    (contacts ? '<h3>Contatos de confiança</h3>' + contacts : '') +
+    '<button class="btn ghost" onclick="crashIncident=null;closeV12Modal()">Fechar</button>');
+}
+
+// ---------- 9. Escuta de socorro (função pura, testável) ----------
+function parseDistressPhrase(text) {
+  if (!text) return false;
+  const t = ' ' + String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  const phrases = ['socorro', 'me ajuda', 'ajuda por favor', 'preciso de ajuda', 'chama a policia',
+    'liga pra policia', 'liga para a policia', 'liga 190', 'para o carro', 'pare o carro',
+    'estou em perigo', 'me ameacando', 'esta me ameacando', 'nao me machuca', 'me solta',
+    'emergencia', 'chama o samu', 'estou passando mal', 'ele tem uma arma', 'tem uma arma'];
+  return phrases.some(p => t.includes(' ' + p) || t.includes(p + ' '));
+}
+window.__viaParseDistress = parseDistressPhrase;
+
+let distressRec = null, distressLastSentAt = 0;
+function distressOptIn(roleName) { return v12Pref('via_distress_optin_' + roleName); }
+function setDistressOptIn(roleName, input) {
+  v12SetPref('via_distress_optin_' + roleName, !!input.checked);
+  toast(input.checked
+    ? 'Escuta de socorro ligada. Ela só funciona durante a corrida.'
+    : 'Escuta de socorro desligada.');
+  syncDistressListener();
+}
+function syncDistressListener() {
+  const roleName = appMode === 'driver' ? 'driver' : 'passenger';
+  const should = distressOptIn(roleName) && !!v12ActiveRide() && !!v12Me(roleName);
+  if (!should) {
+    if (distressRec) { try { distressRec.onend = null; distressRec.stop(); } catch {} distressRec = null; }
+    return;
+  }
+  if (distressRec) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  const rec = new SR();
+  rec.lang = 'pt-BR'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = ev => {
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const transcript = ev.results[i][0] && ev.results[i][0].transcript;
+      if (transcript && parseDistressPhrase(transcript)) sendDistressV12(roleName, transcript.trim());
+    }
+  };
+  rec.onend = () => { if (distressRec === rec) { distressRec = null; if (!window.__distressBlocked) setTimeout(syncDistressListener, 800); } };
+  rec.onerror = ev => { if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) window.__distressBlocked = true; };
+  distressRec = rec;
+  try { rec.start(); } catch { distressRec = null; }
+}
+async function sendDistressV12(roleName, transcript) {
+  if (!rideId || Date.now() - distressLastSentAt < 60000) return;
+  distressLastSentAt = Date.now();
+  const me = v12Me(roleName);
+  try { await api('/api/rides/' + rideId + '/distress', 'POST', { role: roleName, userId: me && me.id, transcript }); } catch {}
+  if (typeof openSafetyToolkit === 'function') openSafetyToolkit();
+  toast('Alerta de segurança enviado discretamente. O escudo de segurança foi aberto.');
+}
+
+// ---------- 3. Fadiga e descanso do motorista ----------
+let fatigueState = null, breakTimer = null, fatigueWarnedFor = '';
+function fatigueHtml(f) {
+  if (!f) return '';
+  const hours = v12First(f, ['hoursOnlineToday', 'onlineHoursToday', 'hoursToday', 'hours', 'drivingHours']);
+  const mins = v12First(f, ['onlineMinutesToday', 'minutesToday']);
+  const hoursTxt = hours != null ? Number(hours).toFixed(1).replace('.', ',') + 'h'
+    : mins != null ? Math.floor(mins / 60) + 'h' + String(Math.round(mins % 60)).padStart(2, '0') : '—';
+  const mustRest = !!(f.mustRest || f.level === 'must_rest' || f.status === 'must_rest');
+  const warn = !!(f.warn || f.level === 'warn' || f.status === 'warn' || mustRest);
+  const onBreak = !!(f.onBreak || f.breakStartedAt || f.breaking);
+  return '<div class="card v12-card fatigue-card' + (mustRest ? ' fatigue-danger' : warn ? ' fatigue-warn' : '') + '">' +
+    '<h3>Descanso e fadiga</h3>' +
+    '<div class="stat-grid"><div class="stat-card"><div class="stat-label">Online hoje</div><div class="stat-value">' + hoursTxt + '</div>' +
+    '<div class="stat-sub">' + (f.limitHours ? 'limite recomendado ' + f.limitHours + 'h' : 'dirija descansado') + '</div></div>' +
+    '<div class="stat-card"><div class="stat-label">Situação</div><div class="stat-value">' + (mustRest ? 'Descansar agora' : warn ? 'Hora de pausar' : 'Tudo bem') + '</div>' +
+    '<div class="stat-sub">' + v12Esc(f.message || f.recommendation || (warn ? 'Faça uma pausa antes da próxima corrida.' : 'Continue com pausas regulares.')) + '</div></div></div>' +
+    (onBreak
+      ? '<p><b>Em pausa</b> há <span id="break-elapsed">0:00</span>. Descanse, hidrate-se e só volte quando estiver bem.</p>' +
+        '<button class="btn green" onclick="toggleBreakV12(false)">Encerrar pausa e voltar</button>'
+      : '<button class="btn' + (warn ? ' green' : '') + '" onclick="toggleBreakV12(true)">Começar pausa de descanso</button>') +
+    '<p class="mut" style="margin-top:12px">Como você está se sentindo?</p>' +
+    '<div class="row"><button class="btn" onclick="fatigueCheckV12(\'bem\')">Estou bem</button>' +
+    '<button class="btn" onclick="fatigueCheckV12(\'cansado\')">Estou cansado</button>' +
+    '<button class="btn" onclick="fatigueCheckV12(\'preciso_descansar\')">Preciso descansar</button></div></div>';
+}
+function startBreakTimerV12(startedAt) {
+  clearInterval(breakTimer);
+  const start = startedAt ? new Date(startedAt).getTime() : Date.now();
+  const tick = () => {
+    const el = $('break-elapsed'); if (!el) return;
+    const s = Math.max(0, Math.floor((Date.now() - start) / 1000));
+    el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+  tick(); breakTimer = setInterval(tick, 1000);
+}
+async function loadFatigueV12() {
+  if (!driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/fatigue');
+    fatigueState = r.fatigue || r;
+    const html = fatigueHtml(fatigueState);
+    if ($('drv-fatigue')) $('drv-fatigue').innerHTML = html;
+    if (fatigueState.onBreak || fatigueState.breakStartedAt) startBreakTimerV12(fatigueState.breakStartedAt);
+    const level = fatigueState.mustRest ? 'must' : fatigueState.warn ? 'warn' : '';
+    const key = level + ':' + new Date().toDateString();
+    if (level && fatigueWarnedFor !== key) {
+      fatigueWarnedFor = key;
+      toast(level === 'must'
+        ? 'Você atingiu o limite de horas. Faça uma pausa de descanso antes de continuar.'
+        : 'Você está há muitas horas online. Considere uma pausa de descanso.');
+    }
+  } catch { /* servidor antigo: sem card de fadiga */ }
+}
+async function toggleBreakV12(start) {
+  if (!driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/break', 'POST',
+      { action: start ? 'start' : 'end', start, onBreak: start });
+    fatigueState = r.fatigue || r;
+    if ($('drv-fatigue')) $('drv-fatigue').innerHTML = fatigueHtml(fatigueState);
+    if (start) startBreakTimerV12(fatigueState.breakStartedAt || new Date().toISOString());
+    else clearInterval(breakTimer);
+    toast(start ? 'Pausa iniciada. Descanse bem.' : 'Pausa encerrada. Bom trabalho, dirija com segurança.');
+  } catch (e) { toast(e.message); }
+}
+async function fatigueCheckV12(response) {
+  if (!driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/fatigue-check', 'POST', { response, level: response });
+    fatigueState = r.fatigue || fatigueState;
+    if ($('drv-fatigue') && fatigueState) $('drv-fatigue').innerHTML = fatigueHtml(fatigueState);
+    toast(response === 'bem' ? 'Registrado. Continue com pausas regulares.'
+      : 'Registrado. Recomendamos começar uma pausa de descanso agora.');
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- 4. Identidade (selfie + documento, sem biometria) ----------
+let identityStatus = { passenger: null, driver: null };
+let identityCamStream = null, identityFrames = [], identityMovement = '', identityRole = 'passenger';
+const IDENTITY_MOVEMENTS = ['vire o rosto para a esquerda', 'vire o rosto para a direita', 'sorria', 'pisque os olhos'];
+function identityStatusHtml(roleName) {
+  const s = identityStatus[roleName];
+  if (!s) return '<p class="mut">Verificação de identidade: carregando status…</p>';
+  const st = s.status || s.selfieStatus || (s.verified ? 'approved' : 'not_submitted');
+  const label = { approved: 'Identidade aprovada', verified: 'Identidade aprovada', pending: 'Em análise pela central',
+    rejected: 'Reprovada — envie novamente', not_submitted: 'Ainda não enviada', recheck: 'Nova verificação solicitada' }[st] || st;
+  const doc = s.documentStatus || (s.document && s.document.status);
+  return '<p>Selfie de verificação: <b>' + v12Esc(label) + '</b>' +
+    (doc ? '<br>Documento: <b>' + v12Esc(doc) + '</b>' : '') +
+    (s.expiresAt || (s.document && s.document.expiresAt)
+      ? '<br><span class="mut">Validade do documento: ' + new Date(s.expiresAt || s.document.expiresAt).toLocaleDateString('pt-BR') + '</span>' : '') +
+    '</p>';
+}
+async function loadIdentityStatusV12(roleName) {
+  const me = v12Me(roleName); if (!me) return;
+  try {
+    const r = await api('/api/identity/status?role=' + roleName + '&userId=' + me.id);
+    identityStatus[roleName] = r.identity || r.status && typeof r.status === 'object' ? (r.identity || r.status) : r;
+  } catch { identityStatus[roleName] = { status: 'not_submitted' }; }
+  const el = $(roleName === 'driver' ? 'drv-identity-status' : 'pax-identity-status');
+  if (el) el.innerHTML = identityStatusHtml(roleName);
+}
+function stopIdentityCamera() {
+  if (identityCamStream) { identityCamStream.getTracks().forEach(t => t.stop()); identityCamStream = null; }
+}
+async function openSelfieFlowV12(roleName) {
+  identityRole = roleName; identityFrames = [];
+  identityMovement = IDENTITY_MOVEMENTS[Math.floor(Math.random() * IDENTITY_MOVEMENTS.length)];
+  v12Modal(
+    '<h2>Verificação por selfie</h2>' +
+    '<p>Vamos capturar <b>duas fotos</b> para a central conferir manualmente. ' +
+    'É só captura de imagem: <b>sem reconhecimento facial e sem biometria</b>.</p>' +
+    '<video id="identity-video" class="identity-video" autoplay playsinline muted></video>' +
+    '<p id="identity-step"><b>Passo 1 de 2:</b> olhe para a câmera e toque em Capturar.</p>' +
+    '<div class="row"><button class="btn green" id="identity-capture-btn" onclick="captureSelfieFrameV12()">Capturar foto 1</button>' +
+    '<button class="btn ghost" onclick="closeV12Modal()">Cancelar</button></div>' +
+    '<details class="v12-details"><summary>Sem câmera? Enviar arquivos de foto</summary>' +
+    '<label>Foto 1<input type="file" accept="image/*" id="identity-file-1"></label>' +
+    '<label>Foto 2 (fazendo o movimento: ' + v12Esc(identityMovement) + ')<input type="file" accept="image/*" id="identity-file-2"></label>' +
+    '<button class="btn" onclick="submitSelfieFilesV12()">Enviar fotos</button></details>');
+  try {
+    identityCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    const v = $('identity-video'); if (v) v.srcObject = identityCamStream;
+  } catch {
+    const step = $('identity-step');
+    if (step) step.textContent = 'Câmera indisponível ou permissão negada. Use o envio de arquivos abaixo.';
+    const b = $('identity-capture-btn'); if (b) b.disabled = true;
+  }
+}
+function frameFromVideoV12() {
+  const v = $('identity-video');
+  const c = document.createElement('canvas');
+  const w = Math.min(640, v.videoWidth || 640), h = Math.round(w * ((v.videoHeight || 480) / (v.videoWidth || 640)));
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(v, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+async function captureSelfieFrameV12() {
+  identityFrames.push(frameFromVideoV12());
+  if (identityFrames.length === 1) {
+    $('identity-step').innerHTML = '<b>Passo 2 de 2:</b> agora <b>' + v12Esc(identityMovement) + '</b> e toque em Capturar.';
+    $('identity-capture-btn').textContent = 'Capturar foto 2';
+    return;
+  }
+  await submitSelfieV12(identityFrames[0], identityFrames[1]);
+}
+function fileToDataUrlV12(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, (maxSide || 900) / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não consegui ler essa foto.')); };
+    img.src = url;
+  });
+}
+async function submitSelfieFilesV12() {
+  const f1 = $('identity-file-1').files[0], f2 = $('identity-file-2').files[0];
+  if (!f1 || !f2) return toast('Escolha as duas fotos para enviar.');
+  try { await submitSelfieV12(await fileToDataUrlV12(f1, 640), await fileToDataUrlV12(f2, 640)); }
+  catch (e) { toast(e.message); }
+}
+async function submitSelfieV12(photo, frame2) {
+  const me = v12Me(identityRole); if (!me) return toast('Entre na conta primeiro.');
+  try {
+    await api('/api/identity/selfie', 'POST',
+      { role: identityRole, userId: me.id, photo, frame2, movement: identityMovement });
+    stopIdentityCamera(); closeV12Modal();
+    toast('Selfie enviada! A central vai conferir e avisar o resultado.');
+    loadIdentityStatusV12(identityRole);
+  } catch (e) { toast(e.message); }
+}
+async function submitDocumentV12(roleName) {
+  const me = v12Me(roleName); if (!me) return toast('Entre na conta primeiro.');
+  const pre = roleName === 'driver' ? 'drv' : 'pax';
+  const file = $(pre + '-doc-file').files[0];
+  const docType = $(pre + '-doc-type').value;
+  const expiresAt = $(pre + '-doc-expires').value || null;
+  if (!file) return toast('Escolha a foto do documento.');
+  try {
+    const photo = await fileToDataUrlV12(file, 1000);
+    await api('/api/identity/document', 'POST', { role: roleName, userId: me.id, docType, photo, expiresAt });
+    toast('Documento enviado para análise.');
+    loadIdentityStatusV12(roleName);
+  } catch (e) { toast(e.message); }
+}
+function identityCardHtml(roleName) {
+  const pre = roleName === 'driver' ? 'drv' : 'pax';
+  const docOptions = roleName === 'driver'
+    ? '<option value="cnh">CNH</option><option value="crlv">CRLV / documento do veículo</option><option value="rg">RG / documento com foto</option>'
+    : '<option value="rg">RG / documento com foto</option><option value="cnh">CNH</option><option value="outro">Outro documento</option>';
+  return '<details class="v12-details"><summary>Verificação de identidade</summary>' +
+    '<div id="' + pre + '-identity-status">' + identityStatusHtml(roleName) + '</div>' +
+    '<p class="mut">A selfie é só captura de duas fotos para conferência manual da central — sem reconhecimento facial e sem biometria.</p>' +
+    '<button class="btn green" onclick="openSelfieFlowV12(\'' + roleName + '\')">Fazer selfie de verificação</button>' +
+    '<label>Tipo de documento<select id="' + pre + '-doc-type">' + docOptions + '</select></label>' +
+    '<label>Foto do documento<input type="file" accept="image/*" id="' + pre + '-doc-file"></label>' +
+    '<label>Validade do documento<input type="date" id="' + pre + '-doc-expires"></label>' +
+    '<button class="btn" onclick="submitDocumentV12(\'' + roleName + '\')">Enviar documento</button></details>';
+}
+function photoSrcV12(v) {
+  if (!v) return null;
+  const s = typeof v === 'string' ? v : (v.dataUrl || v.url || (v.dataBase64 ? 'data:' + (v.mimeType || 'image/jpeg') + ';base64,' + v.dataBase64 : null));
+  if (!s) return null;
+  return s.startsWith('data:') || s.startsWith('http') || s.startsWith('/') ? s : 'data:image/jpeg;base64,' + s;
+}
+async function loadAdminIdentityReviews() {
+  const boxes = [$('admin-identity-reviews'), $('admin-identity-reviews-drivers')].filter(Boolean);
+  if (!boxes.length) return;
+  try {
+    const r = await api('/api/admin/identity-reviews');
+    const list = v12List(r.reviews || r);
+    const html = list.length ? list.map(rev => {
+      const photos = [rev.photo, rev.frame2, rev.documentPhoto, rev.document && rev.document.photo]
+        .map(photoSrcV12).filter(Boolean);
+      return '<div class="card identity-review"><b>' + v12Esc(rev.name || rev.userName || (rev.role === 'driver' ? 'Motorista' : 'Passageiro') + ' #' + (rev.userId || '')) + '</b> ' +
+        '<span class="pill pend">' + v12Esc(rev.kind || rev.type || 'identidade') + '</span> ' +
+        '<span class="pill">' + v12Esc(rev.status || 'pending') + '</span><br>' +
+        '<span class="mut">' + v12Esc(rev.movement ? 'Movimento pedido: ' + rev.movement + ' • ' : '') +
+        v12Esc(rev.docType ? 'Documento: ' + rev.docType + ' • ' : '') +
+        v12Esc(rev.expiresAt ? 'Validade: ' + new Date(rev.expiresAt).toLocaleDateString('pt-BR') + ' • ' : '') +
+        v12Esc(rev.createdAt ? new Date(rev.createdAt).toLocaleString('pt-BR') : '') + '</span>' +
+        (photos.length ? '<div class="identity-photos">' + photos.map(p => '<img src="' + p + '" alt="Foto enviada para verificação">').join('') + '</div>' : '<p class="mut">Sem fotos anexadas.</p>') +
+        '<div class="row"><button class="btn green" onclick="reviewIdentityV12(' + rev.id + ',true)">Aprovar</button>' +
+        '<button class="btn red" onclick="reviewIdentityV12(' + rev.id + ',false)">Rejeitar</button></div></div>';
+    }).join('') : '<p class="mut">Nenhuma revisão de identidade pendente.</p>';
+    boxes.forEach(b => { b.innerHTML = html; });
+  } catch { boxes.forEach(b => { b.innerHTML = '<p class="mut">Fila de identidade indisponível no momento.</p>'; }); }
+}
+async function reviewIdentityV12(id, approved) {
+  try {
+    await api('/api/admin/identity-reviews/' + id + '/review', 'POST',
+      { decision: approved ? 'approved' : 'rejected', approved });
+    toast(approved ? 'Identidade aprovada.' : 'Identidade rejeitada.');
+    loadAdminIdentityReviews(); refreshAdmin();
+  } catch (e) { toast(e.message); }
+}
+async function requestIdentityRecheck(roleName, userId) {
+  try {
+    await api('/api/admin/identity/request-recheck', 'POST', { role: roleName, userId, driverId: roleName === 'driver' ? userId : null });
+    toast('Nova verificação de identidade solicitada.');
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- 5. Modo seguro do passageiro ----------
+function syncSafetyModeCheckbox() {
+  const cb = $('ride-safety-mode'), tg = $('pax-safety-mode-toggle');
+  if (cb && tg) tg.checked = cb.checked;
+}
+async function setSafetyModeV12(input) {
+  const on = !!input.checked;
+  const cb = $('ride-safety-mode'); if (cb) cb.checked = on;
+  if (!passenger) return;
+  try {
+    const r = await api('/api/passengers/' + passenger.id + '/safety-mode', 'POST', { enabled: on, safetyMode: on });
+    if (r && r.passenger) { passenger = r.passenger; localStorage.setItem('via_novo_passenger', JSON.stringify(passenger)); }
+    else if (passenger) { passenger.safetyMode = on; localStorage.setItem('via_novo_passenger', JSON.stringify(passenger)); }
+    toast(on ? 'Modo seguro ligado para as suas corridas.' : 'Modo seguro desligado.');
+  } catch (e) { input.checked = !on; if (cb) cb.checked = !on; toast(e.message); }
+}
+
+// ---------- 6. Central de operações do admin + reposicionamento ----------
+let adminOpsState = null;
+function opsItemHtml(item, kind) {
+  if (typeof item === 'string') return '<div class="card">' + v12Esc(item) + '</div>';
+  const title = item.title || item.label || item.zoneName || item.name || item.detail || item.message || kind;
+  const sub = [item.description, item.detail !== title ? item.detail : null, item.reason,
+    item.shortage != null ? 'faltam ' + item.shortage + ' motorista(s)' : null,
+    item.demand != null ? 'demanda ' + item.demand : null,
+    item.supply != null ? 'online ' + item.supply : null,
+    item.expectedImpact, item.etaMin != null ? 'ETA ' + item.etaMin + ' min' : null].filter(Boolean).join(' • ');
+  return '<div class="card"><b>' + v12Esc(title) + '</b>' + (sub ? '<br><span class="mut">' + v12Esc(sub) + '</span>' : '') + '</div>';
+}
+async function loadAdminOpsV12() {
+  const box = $('admin-ops'); if (!box) return;
+  try {
+    const o = await api('/api/admin/ops');
+    adminOpsState = o.ops || o;
+    const ops = adminOpsState;
+    const shortages = v12List(ops.shortages || ops.zonesShortage);
+    const suggestions = v12List(ops.suggestions || ops.actions);
+    const suspicious = v12List(ops.suspicious || ops.suspiciousUsers || ops.flags);
+    const briefing = ops.briefing;
+    const sentiment = ops.reviewSentiment || ops.sentiment;
+    box.innerHTML =
+      (briefing ? '<div class="card ops-briefing"><b>Briefing da operação</b><p>' +
+        v12Esc(typeof briefing === 'string' ? briefing : (briefing.text || briefing.summary || '')) + '</p></div>' : '') +
+      '<h4>Zonas com falta de motoristas</h4>' +
+      (shortages.length ? shortages.map(s => opsItemHtml(s, 'Zona')).join('') : '<p class="mut">Nenhuma zona descoberta agora.</p>') +
+      '<h4>Sugestões (aplicar com 1 toque)</h4>' +
+      (suggestions.length ? suggestions.map((s, i) => {
+        const title = typeof s === 'string' ? s : (s.title || s.label || s.description || s.action || 'Sugestão');
+        const sub = typeof s === 'string' ? '' : [s.description !== title ? s.description : null, s.expectedImpact, s.reason].filter(Boolean).join(' • ');
+        return '<div class="card ops-suggestion"><div class="grow"><b>' + v12Esc(title) + '</b>' +
+          (sub ? '<br><span class="mut">' + v12Esc(sub) + '</span>' : '') + '</div>' +
+          '<button class="btn green" onclick="applyAdminOpV12(' + i + ')">Aplicar</button></div>';
+      }).join('') : '<p class="mut">Nenhuma sugestão no momento.</p>') +
+      '<h4>Usuários/atividades suspeitas</h4>' +
+      (suspicious.length ? suspicious.map(s => opsItemHtml(s, 'Suspeito')).join('') : '<p class="mut">Nada suspeito detectado.</p>') +
+      (sentiment ? '<h4>Sentimento das avaliações</h4><div class="card">' +
+        (sentiment.positivePct != null ? 'Positivas: <b>' + Math.round(sentiment.positivePct) + '%</b> • ' : '') +
+        (sentiment.negativePct != null ? 'Negativas: <b>' + Math.round(sentiment.negativePct) + '%</b> • ' : '') +
+        (sentiment.avgRating != null ? 'Nota média: <b>' + sentiment.avgRating + '</b>' : '') +
+        (sentiment.summary ? '<br>' + v12Esc(sentiment.summary) : '') +
+        (v12List(sentiment.themes).length ? '<br><span class="mut">Temas: ' + v12List(sentiment.themes).map(t => v12Esc(typeof t === 'string' ? t : (t.label || t.theme || ''))).join(', ') + '</span>' : '') +
+        '</div>' : '');
+  } catch { box.innerHTML = '<p class="mut">Central de operações indisponível no momento.</p>'; }
+}
+async function applyAdminOpV12(index) {
+  const suggestions = v12List(adminOpsState && (adminOpsState.suggestions || adminOpsState.actions));
+  const s = suggestions[index]; if (!s) return;
+  try {
+    await api('/api/admin/ops/apply', 'POST', {
+      suggestionId: typeof s === 'object' ? (s.id || null) : null,
+      id: typeof s === 'object' ? (s.id || null) : null,
+      action: typeof s === 'object' ? (s.action || s.type || null) : s,
+      suggestion: s
+    });
+    toast('Sugestão aplicada.');
+    loadAdminOpsV12(); refreshAdmin();
+  } catch (e) { toast(e.message); }
+}
+async function loadRepositionV12() {
+  const box = $('drv-reposition'); if (!box || !driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/reposition');
+    const rep = r.reposition || r;
+    const zone = rep.zoneName || rep.label || rep.address || rep.zone;
+    if (!zone && !rep.recommendation) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card v12-card reposition-card"><h3>Onde se posicionar</h3>' +
+      '<p>' + v12Esc(rep.recommendation || ('Vá para ' + zone + ' — maior chance de corrida agora.')) + '</p>' +
+      '<p class="mut">' + [zone ? 'Zona: ' + zone : null,
+        rep.distanceKm != null ? String(rep.distanceKm).replace('.', ',') + ' km de você' : null,
+        rep.etaMin != null ? '~' + rep.etaMin + ' min' : null,
+        rep.expectedRides != null ? '~' + rep.expectedRides + ' pedidos esperados' : null,
+        rep.surgeLabel || null].filter(Boolean).map(v12Esc).join(' • ') + '</p>' +
+      '<button class="btn" onclick="loadRepositionV12()">Atualizar sugestão</button></div>';
+  } catch { box.innerHTML = ''; }
+}
+
+// ---------- 7. Manutenção e lucro real ----------
+let maintenanceState = null;
+function profitHtml(e) {
+  const p = (e && (e.profit || e.profitReal)) || {};
+  const m = maintenanceState || (e && e.maintenance) || {};
+  const gross = v12First(p, ['grossCents', 'revenueCents', 'gross']) ?? (e && e.day);
+  const fuel = v12First(p, ['fuelCents', 'fuelCostCents', 'fuel']) ?? m.fuelCostCents;
+  const maint = v12First(p, ['maintenanceCents', 'maintenanceCostCents', 'maintenance']) ?? m.maintenanceCostCents;
+  let profit = v12First(p, ['profitCents', 'netCents', 'netProfitCents', 'profit']);
+  if (profit == null && gross != null) profit = v12Cents(gross) - (v12Cents(fuel) || 0) - (v12Cents(maint) || 0);
+  const perKm = v12First(p, ['costPerKmCents', 'costPerKm']) ?? m.costPerKmCents;
+  const km = v12First(p, ['kmDriven', 'distanceKm']) ?? m.kmDriven;
+  if (gross == null && profit == null) return '';
+  const row = (label, v, strong) => '<div class="pb-row' + (strong ? ' total' : '') + '"><span>' + label + '</span><span>' + v12Money(v) + '</span></div>';
+  return '<div class="card v12-card profit-card"><h3>Lucro real de hoje</h3><div class="price-breakdown">' +
+    row('Bruto (corridas)', gross) +
+    row('Combustível (estimado)', fuel == null ? null : -Math.abs(v12Cents(fuel))) +
+    row('Manutenção (rateio)', maint == null ? null : -Math.abs(v12Cents(maint))) +
+    row('Lucro real', profit, true) +
+    (perKm != null ? '<div class="pb-row"><span>Custo por km</span><span>' + v12Money(perKm) + '/km</span></div>' : '') +
+    (km != null ? '<div class="pb-row"><span>Km rodados</span><span>' + String(km).replace('.', ',') + ' km</span></div>' : '') +
+    '</div><p class="mut">Estimativa com base no seu consumo, preço do combustível e serviços cadastrados abaixo.</p></div>';
+}
+function renderProfitV12(e) {
+  const box = $('drv-profit'); if (!box) return;
+  box.innerHTML = profitHtml(e || lastEarnings);
+}
+function maintenanceHtml(m) {
+  m = m || {};
+  const due = v12List(m.due || m.reminders || m.upcoming);
+  const services = v12List(m.services || m.history);
+  const odo = v12First(m, ['odometerKm', 'currentKm', 'km']);
+  return '<details class="v12-details" id="drv-maintenance-details"><summary>Manutenção do veículo</summary>' +
+    (odo != null ? '<p>Odômetro atual: <b>' + Number(odo).toLocaleString('pt-BR') + ' km</b>' +
+      (m.nextServiceKm ? ' • próximo serviço aos <b>' + Number(m.nextServiceKm).toLocaleString('pt-BR') + ' km</b>' : '') + '</p>' : '') +
+    (due.length ? '<h4>Lembretes de manutenção</h4>' + due.map(d => {
+      const label = typeof d === 'string' ? d : (d.label || d.type || d.service || 'Serviço');
+      const when = typeof d === 'object' ? [d.dueKm != null ? 'aos ' + Number(d.dueKm).toLocaleString('pt-BR') + ' km' : null,
+        d.kmLeft != null ? 'faltam ' + d.kmLeft + ' km' : null,
+        d.dueDate ? 'até ' + new Date(d.dueDate).toLocaleDateString('pt-BR') : null,
+        d.overdue ? 'VENCIDO' : null].filter(Boolean).join(' • ') : '';
+      return '<div class="doc-warn' + (d.overdue ? ' expired' : '') + '"><b>' + v12Esc(label) + '</b>' + (when ? ' — ' + v12Esc(when) : '') + '</div>';
+    }).join('') : '<p class="mut">Nenhum serviço vencendo. Cadastre os serviços para receber lembretes.</p>') +
+    (services.length ? '<h4>Serviços registrados</h4>' + services.slice(0, 8).map(s =>
+      '<div class="card">' + v12Esc(s.type || s.label || 'Serviço') +
+      (s.km != null ? ' • ' + Number(s.km).toLocaleString('pt-BR') + ' km' : '') +
+      (s.costCents != null ? ' • ' + BRL(s.costCents) : '') +
+      (s.date ? '<br><span class="mut">' + new Date(s.date).toLocaleDateString('pt-BR') + '</span>' : '') + '</div>').join('') : '') +
+    '<h4>Registrar / atualizar</h4>' +
+    '<div class="row"><label class="grow">Odômetro atual (km)<input id="maint-odometer" type="number" inputmode="numeric" value="' + (odo == null ? '' : odo) + '"></label>' +
+    '<label class="grow">Próximo serviço (km)<input id="maint-next-km" type="number" inputmode="numeric" value="' + (m.nextServiceKm || '') + '"></label></div>' +
+    '<div class="row"><label class="grow">Serviço feito<select id="maint-service-type">' +
+    '<option value="">— nenhum agora —</option><option value="oleo">Troca de óleo</option><option value="freios">Freios</option>' +
+    '<option value="pneus">Pneus</option><option value="revisao">Revisão geral</option><option value="outro">Outro</option></select></label>' +
+    '<label class="grow">Custo do serviço (R$)<input id="maint-service-cost" type="number" inputmode="decimal" step="0.01"></label></div>' +
+    '<div class="row"><label class="grow">Consumo (km/litro)<input id="maint-consumption" type="number" inputmode="decimal" step="0.1" value="' + (m.consumptionKmPerLiter || '') + '"></label>' +
+    '<label class="grow">Combustível (R$/litro)<input id="maint-fuel-price" type="number" inputmode="decimal" step="0.01" value="' + (m.fuelPriceCentsPerLiter ? (m.fuelPriceCentsPerLiter / 100).toFixed(2) : '') + '"></label></div>' +
+    '<button class="btn green" onclick="saveMaintenanceV12()">Salvar manutenção</button></details>';
+}
+async function loadMaintenanceV12() {
+  if (!driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/maintenance');
+    maintenanceState = r.maintenance || r;
+  } catch { maintenanceState = maintenanceState || {}; }
+  const box = $('drv-maintenance');
+  if (box) {
+    const wasOpen = box.querySelector('details') && box.querySelector('details').open;
+    box.innerHTML = maintenanceHtml(maintenanceState);
+    if (wasOpen && box.querySelector('details')) box.querySelector('details').open = true;
+  }
+  renderProfitV12(lastEarnings);
+}
+async function saveMaintenanceV12() {
+  if (!driver) return;
+  const odometerKm = v12Num($('maint-odometer').value);
+  const nextServiceKm = v12Num($('maint-next-km').value);
+  const serviceType = $('maint-service-type').value;
+  const serviceCost = parseFloat($('maint-service-cost').value);
+  const consumption = parseFloat($('maint-consumption').value);
+  const fuelPrice = parseFloat($('maint-fuel-price').value);
+  const body = {
+    odometerKm, currentKm: odometerKm, nextServiceKm,
+    consumptionKmPerLiter: Number.isFinite(consumption) ? consumption : null,
+    fuelPriceCentsPerLiter: Number.isFinite(fuelPrice) ? Math.round(fuelPrice * 100) : null,
+    services: serviceType ? [{ type: serviceType, km: odometerKm, date: new Date().toISOString(),
+      costCents: Number.isFinite(serviceCost) ? Math.round(serviceCost * 100) : 0 }] : []
+  };
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/maintenance', 'POST', body);
+    maintenanceState = r.maintenance || r;
+    toast('Manutenção salva. Lembretes e lucro real atualizados.');
+    loadMaintenanceV12(); loadEarnings();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- 8. Personalização ----------
+async function loadSuggestionsV12() {
+  const box = $('pax-suggestions'); if (!box || !passenger) return;
+  try {
+    const r = await api('/api/passengers/' + passenger.id + '/suggestions');
+    const s = r.suggestions && !Array.isArray(r.suggestions) ? r.suggestions : r;
+    const dests = v12List(s.frequentDestinations || s.destinations || (Array.isArray(s) ? s : []));
+    const times = v12List(s.frequentTimes || s.times);
+    if (!dests.length && !times.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="row suggestion-chips">' +
+      dests.slice(0, 2).map((d, i) => {
+        const label = d.label || d.address || d.toLabel || 'Destino frequente';
+        return '<button type="button" class="suggestion-chip" data-sug="' + i + '">' + v12Esc(label) +
+          (d.count ? ' <small>' + d.count + 'x</small>' : '') + '</button>';
+      }).join('') + '</div>' +
+      (times.length ? '<p class="mut">Você costuma pedir ' + times.slice(0, 3).map(t =>
+        v12Esc(typeof t === 'string' ? t : (t.label || (t.hour != null ? 'às ' + t.hour + 'h' : '')))).filter(Boolean).join(', ') + '.</p>' : '');
+    box.querySelectorAll('[data-sug]').forEach(btn => btn.addEventListener('click', () => {
+      const d = dests[+btn.dataset.sug]; if (!d) return;
+      const label = d.address || d.label || d.toLabel;
+      if (d.lat != null && d.lng != null) useFavorite(d.lat, d.lng, label);
+      else { $('dest-input').value = label; $('dest-input').dispatchEvent(new Event('input', { bubbles: true })); $('dest-input').focus(); }
+    }));
+  } catch { box.innerHTML = ''; }
+}
+async function loadShiftPlanV12() {
+  const box = $('drv-shift-plan'); if (!box || !driver) return;
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/shift-plan');
+    const plan = r.shiftPlan || r.plan || r;
+    const windows = v12List(plan.windows || plan.bestWindows || plan.shifts);
+    if (!windows.length && !plan.recommendation) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card v12-card"><h3>Plano de turno</h3>' +
+      (plan.recommendation ? '<p>' + v12Esc(plan.recommendation) + '</p>' : '') +
+      windows.slice(0, 5).map(w => '<div class="pb-row"><span>' +
+        v12Esc(w.label || ((w.from || w.startHour) + 'h–' + (w.to || w.endHour) + 'h')) + '</span><span>' +
+        (w.expectedEarningsCents != null ? '~' + BRL(w.expectedEarningsCents)
+          : w.expectedRides != null ? '~' + w.expectedRides + ' corridas' : v12Esc(w.demandLevel || '')) +
+        '</span></div>').join('') +
+      (plan.goalEta ? '<p class="mut">Meta do dia prevista para ' + v12Esc(plan.goalEta) + '.</p>' : '') + '</div>';
+  } catch { box.innerHTML = ''; }
+}
+async function loadSmartNotificationsV12(roleName) {
+  const me = v12Me(roleName); if (!me) return;
+  const ids = roleName === 'driver' ? ['drv-smart-notif'] : ['pax-smart-notif', 'pax-smart-notif-history'];
+  try {
+    const r = await api('/api/smart-notifications?role=' + roleName + '&userId=' + me.id);
+    const list = v12List(r.notifications || r);
+    const html = list.length ? list.slice(0, 10).map(n => {
+      const text = typeof n === 'string' ? n : (n.text || n.message || n.title || '');
+      const when = typeof n === 'object' && n.createdAt ? new Date(n.createdAt).toLocaleString('pt-BR') : '';
+      return '<div class="card smart-notif">' + v12Esc(text) + (when ? '<br><span class="mut">' + when + '</span>' : '') + '</div>';
+    }).join('') : '<p class="mut">Sem avisos inteligentes no momento.</p>';
+    ids.forEach(id => { if ($(id)) $(id).innerHTML = html; });
+  } catch { ids.forEach(id => { if ($(id)) $(id).innerHTML = '<p class="mut">Sem avisos inteligentes no momento.</p>'; }); }
+}
+
+// ---------- Conta: cartões v12 (passageiro e motorista) ----------
+function safetyTogglesHtml(roleName) {
+  const crash = crashOptIn(roleName), distress = distressOptIn(roleName);
+  return '<details class="v12-details"><summary>Segurança avançada</summary>' +
+    '<label class="switch-row"><span>Detecção de impacto<br><small class="mut">Usa o sensor de movimento do aparelho só durante a corrida. Se detectar um impacto forte, pergunta se você está bem e escala o alerta se não houver resposta.</small></span>' +
+    '<input type="checkbox" ' + (crash ? 'checked' : '') + ' onchange="setCrashOptIn(\'' + roleName + '\',this)"></label>' +
+    '<label class="switch-row"><span>Escuta de socorro<br><small class="mut">Durante a corrida, o reconhecimento de voz acontece no aparelho/navegador e procura frases de socorro. Não há gravação contínua enviada — só um alerta discreto se uma frase de socorro for reconhecida.</small></span>' +
+    '<input type="checkbox" ' + (distress ? 'checked' : '') + ' onchange="setDistressOptIn(\'' + roleName + '\',this)"></label>' +
+    '</details>';
+}
+function renderV12AccountCards() {
+  const pax = $('pax-v12-account');
+  if (pax && !pax.dataset.done) {
+    pax.dataset.done = '1';
+    pax.innerHTML =
+      '<h3>Modo seguro</h3>' +
+      '<label class="switch-row"><span>Modo seguro nas minhas corridas<br><small class="mut">O motorista recebe uma nota preventiva, a corrida fica destacada para acompanhamento e os recursos de segurança ficam em evidência. Dá para ligar/desligar em cada pedido, na tela Início.</small></span>' +
+      '<input id="pax-safety-mode-toggle" type="checkbox" onchange="setSafetyModeV12(this)"></label>' +
+      safetyTogglesHtml('passenger') + identityCardHtml('passenger');
+  }
+  const drv = $('drv-v12-account');
+  if (drv && !drv.dataset.done) {
+    drv.dataset.done = '1';
+    drv.innerHTML = '<h3>Segurança e identidade</h3>' +
+      safetyTogglesHtml('driver') + identityCardHtml('driver');
+  }
+  const tg = $('pax-safety-mode-toggle');
+  if (tg && passenger) {
+    tg.checked = !!(passenger.safetyMode || passenger.safety_mode);
+    const cb = $('ride-safety-mode'); if (cb) cb.checked = tg.checked;
+  }
+}
+function refreshV12ForRole() {
+  renderV12AccountCards();
+  if (passenger) { loadSuggestionsV12(); loadSmartNotificationsV12('passenger'); loadIdentityStatusV12('passenger'); }
+  if (driver) {
+    loadFatigueV12(); loadMaintenanceV12(); loadShiftPlanV12();
+    loadRepositionV12(); loadSmartNotificationsV12('driver'); loadIdentityStatusV12('driver');
+  }
+  syncCrashListener(); syncDistressListener();
+}
+
+// Liga nos fluxos existentes sem trocar IDs/handlers.
+const __origApplyPassenger = applyPassenger;
+applyPassenger = function () { __origApplyPassenger(); renderV12AccountCards(); if (passenger) { loadSuggestionsV12(); loadSmartNotificationsV12('passenger'); loadIdentityStatusV12('passenger'); } };
+const __origApplyDriver = applyDriver;
+applyDriver = function () { __origApplyDriver(); renderV12AccountCards(); if (driver) { loadFatigueV12(); loadMaintenanceV12(); loadShiftPlanV12(); loadRepositionV12(); loadSmartNotificationsV12('driver'); loadIdentityStatusV12('driver'); } };
+const __origLoadEarnings = loadEarnings;
+loadEarnings = async function () {
+  await __origLoadEarnings();
+  renderProfitV12(lastEarnings);
+  if (lastEarnings && lastEarnings.fatigue && $('drv-fatigue')) {
+    fatigueState = lastEarnings.fatigue; $('drv-fatigue').innerHTML = fatigueHtml(fatigueState);
+  }
+  if (lastEarnings && lastEarnings.maintenance && !maintenanceState) maintenanceState = lastEarnings.maintenance;
+};
+const __origShowPaxTab = showPaxTab;
+showPaxTab = function (tab) {
+  __origShowPaxTab(tab);
+  if (tab === 'ride') { loadWeatherV12(); loadSuggestionsV12(); }
+  if (tab === 'history') loadSmartNotificationsV12('passenger');
+  if (tab === 'account') { renderV12AccountCards(); loadIdentityStatusV12('passenger'); }
+};
+const __origShowDrvTab = showDrvTab;
+showDrvTab = function (tab) {
+  __origShowDrvTab(tab);
+  if (tab === 'offers') { loadWeatherV12(); loadRepositionV12(); }
+  if (tab === 'earnings') { loadFatigueV12(); loadMaintenanceV12(); loadShiftPlanV12(); }
+  if (tab === 'support') loadSmartNotificationsV12('driver');
+  if (tab === 'account') { renderV12AccountCards(); loadIdentityStatusV12('driver'); loadFatigueV12(); }
+};
+const __origShowAdminTab = showAdminTab;
+showAdminTab = function (tab) {
+  __origShowAdminTab(tab);
+  if (tab === 'overview') { loadAdminOpsV12(); loadAdminIdentityReviews(); }
+  if (tab === 'drivers') loadAdminIdentityReviews();
+};
+
+window.__viaV12 = { detectCrashImpact, parseDistressPhrase, loadWeatherV12, loadFatigueV12,
+  loadAdminOpsV12, loadAdminIdentityReviews, loadMaintenanceV12, loadSuggestionsV12,
+  loadShiftPlanV12, loadSmartNotificationsV12, loadRepositionV12, refreshV12ForRole };
+
+(function initViaV12() {
+  renderV12AccountCards();
+  loadWeatherV12();
+  setInterval(loadWeatherV12, 10 * 60 * 1000);           // clima a cada 10 min
+  setInterval(() => { syncCrashListener(); syncDistressListener(); }, 3000); // sensores só em corrida ativa
+  setInterval(() => { if (driver && appMode === 'driver') { loadFatigueV12(); loadRepositionV12(); } }, 5 * 60 * 1000);
+  setInterval(() => {
+    if (appMode === 'passenger') loadSmartNotificationsV12('passenger');
+    if (appMode === 'driver') loadSmartNotificationsV12('driver');
+  }, 5 * 60 * 1000);
+  setTimeout(refreshV12ForRole, 600);
+})();

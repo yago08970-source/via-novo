@@ -918,3 +918,140 @@ body.mode-passenger .via-assist-fab,body.mode-driver .via-assist-fab{display:non
   .onboard-card h2{font-size:23px}
   .splash-logo,.onboard-logo{width:60px;height:60px;font-size:36px;border-radius:19px}
 }
+
+
+/* ============================================================
+   v12 — clima, segurança avançada, identidade, operações,
+   manutenção/lucro real e personalização (mobile-first)
+   ============================================================ */
+.v12-weather{margin:10px 0}
+.weather-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:linear-gradient(135deg,#eef6ff,#f4faf5);
+  border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 16px}
+.weather-temp{font-size:28px;font-weight:850;letter-spacing:-.02em}
+.weather-main{display:flex;flex-direction:column;gap:1px;min-width:0}
+.weather-main small{color:var(--mut)}
+.weather-note{flex-basis:100%;font-size:13.5px;font-weight:600;color:#92400e}
+.weather-card.weather-alert{background:linear-gradient(135deg,#fff7ed,#fef3c7);border-color:#f59e0b}
+body.driver-mode .weather-card{background:#1c1c1c;border-color:#2a2a2a;color:#ececec}
+body.driver-mode .weather-note{color:#fbbf24}
+.v12-details{margin:10px 0}
+.v12-details label{display:block;font-weight:600;margin:10px 0}
+.v12-details input[type=file]{margin-top:6px}
+.v12-note{margin:4px 0 10px}
+.v12-safety-check{margin-top:12px;font-weight:700}
+.v12-card{margin:12px 0}
+.v12-card h3{margin-top:0}
+.switch-row small{font-weight:400;line-height:1.45;display:block;margin-top:3px;max-width:520px}
+.switch-row input[type=checkbox]{width:26px;height:26px;flex:0 0 auto;accent-color:var(--green)}
+.suggestion-chips{gap:8px;flex-wrap:wrap}
+.suggestion-chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:10px 14px;
+  font-weight:700;font-size:14px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggestion-chip small{color:var(--mut);font-weight:600}
+body.driver-mode .suggestion-chip{background:#1c1c1c;color:#ececec;border-color:#2a2a2a}
+.chip-safety{background:#dcfce7!important;color:#166534!important;font-weight:800}
+.offer-safety-note{margin:10px 0;padding:10px 12px;border-radius:12px;background:#f0fdf4;
+  border:1px solid #86efac;color:#14532d;font-size:14px;line-height:1.45}
+.fatigue-warn{border-color:#f59e0b!important;background:#fffbeb}
+.fatigue-danger{border-color:#dc2626!important;background:#fef2f2}
+body.driver-mode .fatigue-warn{background:#2a2110}
+body.driver-mode .fatigue-danger{background:#2a1212}
+.profit-card .price-breakdown{margin:6px 0}
+.reposition-card{border-color:#86efac!important}
+.identity-video{width:100%;max-height:52dvh;object-fit:cover;border-radius:18px;background:#0b1f14;transform:scaleX(-1)}
+.identity-photos{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.identity-photos img{width:150px;height:150px;object-fit:cover;border-radius:14px;border:1px solid var(--line)}
+.identity-review .row{margin-top:8px}
+.ops-suggestion{display:flex;align-items:center;gap:14px}
+.ops-suggestion .grow{min-width:0}
+.ops-briefing{border-color:#86efac!important}
+.smart-notif{line-height:1.5}
+.crash-count{font-size:64px;font-weight:900;text-align:center;line-height:1.1;margin:10px 0;color:#dc2626}
+.v12-modal{z-index:3850}
+.v12-modal .btn.big{width:100%;margin:8px 0}
+@media (max-width:560px){
+  .weather-temp{font-size:24px}
+  .identity-photos img{width:calc(50% - 5px);height:auto;aspect-ratio:1}
+  .ops-suggestion{align-items:flex-start}
+  .crash-count{font-size:52px}
+}
+
+/* ============================================================
+   v13 — MODO PRÁTICO E PROFISSIONAL (estilo Uber)
+   Uma tela = uma decisão. Mapa manda, sheet só com o próximo
+   passo, 1 botão primário visível, texto mínimo. Avançado
+   mora atrás de Opções / Conta / expansíveis fechados.
+   ============================================================ */
+.sheet{padding:16px 20px 32px}
+.subpane h2{font-size:26px;font-weight:800;letter-spacing:-.025em;margin:2px 0 14px}
+.btn.big,.primary-cta{min-height:56px;font-size:17px;font-weight:700;border-radius:12px}
+.btn{min-height:48px}
+.primary-cta{width:100%;margin:14px 0 4px}
+.calm-home .searchbar{margin-bottom:10px}
+.weather-badge-slot:empty,.context-slot:empty{display:none}
+.weather-badge{display:flex;align-items:center;gap:8px;background:#fff7ed;border:1px solid #fed7aa;
+  color:#9a3412;border-radius:999px;padding:8px 14px;font-size:13.5px;margin:0 0 12px}
+.weather-badge .ic{width:16px;height:16px;flex:0 0 auto}
+body.driver-mode .weather-badge{background:#2a2110;border-color:#57451a;color:#fcd34d}
+.shortcut-row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 2px}
+.shortcut-chips{display:contents}
+.shortcut-chips:empty{display:none}
+.recent-list:empty{display:none}
+.recent-list .recent-row{min-height:52px}
+.calm-empty{text-align:center;padding:14px 0 4px;margin:0}
+/* Opções / expansíveis: linha limpa com chevron, fechado por padrão */
+.calm-options,.calm-details{border:0;border-top:1px solid var(--line);border-radius:0;
+  padding:0;margin:14px 0 0;background:transparent}
+.calm-options summary,.calm-details summary{display:flex;align-items:center;justify-content:space-between;
+  min-height:52px;font-size:16px;font-weight:700;cursor:pointer;list-style:none;padding:0 2px}
+.calm-options summary::-webkit-details-marker,.calm-details summary::-webkit-details-marker{display:none}
+.calm-options summary::after,.calm-details summary::after{content:"›";font-size:22px;color:var(--faint);
+  transition:transform .2s ease;line-height:1}
+.calm-options[open] summary::after,.calm-details[open] summary::after{transform:rotate(90deg)}
+.calm-options summary .mut{font-weight:500;margin-left:auto;margin-right:10px}
+.options-body h4{margin:18px 0 8px;font-size:14px;font-weight:700;color:var(--mut);
+  text-transform:uppercase;letter-spacing:.05em}
+.options-body h4:first-child{margin-top:4px}
+body.driver-mode .calm-options,body.driver-mode .calm-details{background:transparent;border-top-color:#2a2a2a}
+/* Categorias: preço limpo; detalhamento só na selecionada */
+.cat-row .price-breakdown{display:none}
+.cat-row.selected .price-breakdown{display:block}
+.cat-desc{display:none}
+.cat-row.selected .cat-desc{display:block}
+.pay-line{cursor:pointer;min-height:52px}
+/* Conta em lista estilo Uber */
+.account-menu{display:flex;flex-direction:column;margin:16px 0 8px}
+.menu-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;
+  border-bottom:1px solid var(--line);padding:14px 2px;min-height:60px;cursor:pointer;
+  font-family:var(--font);color:var(--ink)}
+.menu-row:first-child{border-top:1px solid var(--line)}
+.menu-row:active{background:var(--fill)}
+.menu-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.menu-text b{font-size:16.5px;font-weight:600}
+.menu-text small{color:var(--mut);font-size:13px}
+.menu-chev{font-size:24px;color:var(--faint);line-height:1}
+body.driver-mode .menu-row{color:#f5f5f5;border-bottom-color:#2a2a2a}
+body.driver-mode .menu-row:first-child{border-top-color:#2a2a2a}
+body.driver-mode .menu-row:active{background:#1c1c1c}
+body.driver-mode .menu-text small{color:#9a9a9a}
+/* Motorista: hoje numa linha, 1 dica contextual fina */
+.drv-today{display:flex;align-items:baseline;gap:8px;margin:10px 0 2px;font-size:15px}
+.drv-today b{font-size:22px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.context-slot .reposition-card{border:0;background:#14231a;border-radius:12px;padding:12px 14px;margin:10px 0 0}
+.context-slot .reposition-card h3{display:none}
+.context-slot .reposition-card p{margin:2px 0}
+.context-slot .reposition-card .btn{min-height:44px;margin-top:8px}
+/* Oferta enxuta: valor, tempo, destino, Aceitar/Recusar */
+.offer-meta{color:#b8b8b8;font-size:14.5px;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.offer-more{border:0;background:transparent;padding:0;margin:10px 0 0}
+.offer-more summary{min-height:44px;font-size:14.5px;color:#b8b8b8;font-weight:600;
+  display:flex;align-items:center;cursor:pointer;list-style:none}
+.offer-more summary::-webkit-details-marker{display:none}
+.offer-more summary::after{content:"›";margin-left:auto;font-size:20px;color:#777;transition:transform .2s ease}
+.offer-more[open] summary::after{transform:rotate(90deg)}
+.offer-more-body{padding:2px 0 6px}
+/* Admin: primeira tela limpa */
+.admin-more{margin-top:22px}
+.admin-more>summary{font-size:17px}
+/* Transição suave entre passos */
+.subpane{animation:fade .22s ease}
+#category-picker{animation:fade .25s ease}
