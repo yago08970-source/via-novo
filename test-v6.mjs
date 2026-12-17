@@ -33,7 +33,7 @@ check('index.html sem emoji de interface', emojiCount(indexHtml) === 0, 'emoji='
 check('app.js sem emoji de interface', emojiCount(appJs) === 0, 'emoji=' + emojiCount(appJs));
 check('ícones SVG na navegação', indexHtml.includes('<svg class="ic"') && appJs.includes('ICON_PATHS'));
 check('design system v6 no CSS', styles.includes('Design System v6') && styles.includes('.offer-card') && styles.includes('.cat-row') && styles.includes('.earn-hero'));
-check('assets versionados v15 (fura cache)', indexHtml.includes('/styles.css?v=16') && indexHtml.includes('/app.js?v=16'));
+check('assets versionados v15 (fura cache)', indexHtml.includes('/styles.css?v=17') && indexHtml.includes('/app.js?v=17'));
 check('oferta é overlay sobre o mapa (não embaixo)', appJs.includes("box.classList.toggle('map-overlay'") && styles.includes('.map-overlay{') && styles.includes('position:fixed'));
 check('oferta com Aceitar/Recusar fortes + anel de contagem', appJs.includes('offer-accept') && appJs.includes('declineOffer') && appJs.includes('offer-ring'));
 check('corrida ativa e passageiro também em overlay', appJs.includes("'map-overlay', 'active-overlay'") && appJs.includes('searching-card'));
@@ -111,7 +111,7 @@ check('recusar de novo retorna 409', rej2.status === 409);
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com design v6', r.status === 200 && t.includes('/styles.css?v=16'));
+  check(path + ' serve 200 com design v6', r.status === 200 && t.includes('/styles.css?v=17'));
 }
 let ov = await api('/api/overview');
 check('overview sem passwordHash/resetToken', !ov.text.includes('passwordHash') && !ov.text.includes('resetToken'));

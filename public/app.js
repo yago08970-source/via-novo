@@ -2046,6 +2046,7 @@ function showPaxTab(tab) {
   if (tab === 'wallet') { loadWallet(); renderWalletCoupons(); }
   if (tab === 'history') { loadPaxHistory(); loadPaxNotif(); }
   if (tab === 'ride') loadRecents();
+  if (tab === 'account') renderPaxAccountV16();
   syncAppShell();
   window.scrollTo(0, 0);
 }
@@ -2056,6 +2057,7 @@ function showDrvTab(tab) {
   if (tab === 'earnings') loadEarnings();
   if (tab === 'discover') { renderDiscover(lastEarnings); if (!lastEarnings) loadEarnings(); }
   if (tab === 'support') { loadDrvNotif(); loadDrvSupport(); renderDriverPromos(); }
+  if (tab === 'account') { const scr=$('drv-screen'),det=$('drv-account-details'),home=$('drv-menu-home'); if(scr)scr.classList.add('hidden'); if(det)det.classList.add('hidden'); if(home)home.classList.remove('hidden'); renderDriverMenu(); }
   syncAppShell();
   window.scrollTo(0, 0);
 }
@@ -4038,3 +4040,245 @@ window.__viaV12 = { detectCrashImpact, parseDistressPhrase, loadWeatherV12, load
   }, 5 * 60 * 1000);
   setTimeout(refreshV12ForRole, 600);
 })();
+
+// ================= v16: telas internas motorista + conta passageiro (prints reais) =================
+let __drvStats = null, __paxSummary = null;
+const fmtRate = v => v == null ? '--' : String(v).replace('.', ',');
+const fmtPct = v => v == null ? '--' : v + '%';
+function initials(name){ return String(name||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase() || '?'; }
+function avatarHtml(url, name, cls){
+  if (url) return '<span class="v16-avatar '+(cls||'')+'"><img src="'+escHtml(url)+'" alt=""></span>';
+  return '<span class="v16-avatar '+(cls||'')+'" aria-hidden="true">'+escHtml(initials(name))+'</span>';
+}
+async function loadDriverStats(){
+  if (!driver) return null;
+  try { __drvStats = await api('/api/drivers/' + driver.id + '/profile-stats'); } catch { __drvStats = null; }
+  updateEntradaBadge(__drvStats && __drvStats.unreadNotifications);
+  return __drvStats;
+}
+function updateEntradaBadge(n){
+  const btn = document.querySelector('#drv-bottomnav [data-dtab="support"]');
+  if (!btn) return;
+  let b = btn.querySelector('.nav-badge');
+  if (n > 0) { if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; btn.appendChild(b); } b.textContent = n > 9 ? '9+' : n; }
+  else if (b) b.remove();
+}
+function drvScreen(html){
+  const home = $('drv-menu-home'), scr = $('drv-screen'), det = $('drv-account-details');
+  if (home) home.classList.add('hidden');
+  if (det) det.classList.add('hidden');
+  if (scr) { scr.innerHTML = html; scr.classList.remove('hidden'); }
+  window.scrollTo(0,0);
+}
+function closeDrvScreen(){
+  const home = $('drv-menu-home'), scr = $('drv-screen'), det = $('drv-account-details');
+  if (scr) scr.classList.add('hidden');
+  if (det) det.classList.add('hidden');
+  if (home) home.classList.remove('hidden');
+  renderDriverMenu();
+}
+async function renderDriverMenu(){
+  const box = $('drv-menu-home'); if (!box || !driver) return;
+  const st = __drvStats || await loadDriverStats();
+  const rating = st && st.avgRating != null ? '&#9733;' + fmtRate(st.avgRating.toFixed(2)) : '&#9733; --';
+  const level = (st && st.level) || driverLevel();
+  box.innerHTML =
+    '<button type="button" class="drv-menu-head" onclick="openDriverProfile()">' +
+      '<span class="v16-avatar-wrap">' + avatarHtml(driver.photoUrl, driver.name, 'lg') + '<span class="level-diamond" aria-hidden="true">&#9670;</span></span>' +
+      '<span class="drv-menu-who"><b>' + escHtml(driver.name) + '</b><small>' + rating + ' · ' + escHtml(level) + '</small></span></button>' +
+    '<nav class="drv-menu-big" aria-label="Menu do motorista">' +
+      '<button type="button" onclick="openDriverReferrals()">Indicações</button>' +
+      '<button type="button" onclick="showDrvTab(\'discover\')">Descubra</button>' +
+      '<button type="button" onclick="openViaPro()">Via Pro</button>' +
+      '<button type="button" onclick="openDriverWallet()">Carteira</button>' +
+      '<button type="button" onclick="openDriverConta()">Conta</button>' +
+    '</nav><div class="drv-menu-div"></div>' +
+    '<nav class="drv-menu-small" aria-label="Ajuda">' +
+      '<button type="button" onclick="showDrvTab(\'support\')">Ajuda</button>' +
+      '<button type="button" onclick="openDriverInfo(\'dicas\')">Dicas e informações</button>' +
+    '</nav>';
+}
+function statCard(value, label, proOk){
+  return '<div class="v16-stat"><b>' + value + '</b><span>' + label + '</span>' +
+    (proOk ? '<small class="v16-pro-badge">&#10003; Via Pro</small>' : '') + '</div>';
+}
+async function openDriverProfile(){
+  const st = __drvStats || await loadDriverStats(); if (!st) return toast('Não consegui carregar seu perfil agora.');
+  const g = st.goals;
+  const since = st.memberSince ? new Date(st.memberSince) : null;
+  const months = since ? Math.max(0, Math.round((Date.now() - since) / (30.44*864e5))) : 0;
+  const tenure = months >= 12 ? Math.floor(months/12) + (Math.floor(months/12)===1?' ano':' anos') + (months%12 ? ' e ' + (months%12) + (months%12===1?' mês':' meses') : '') : months + (months===1?' mês':' meses');
+  drvScreen(
+    '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Fechar">&#10005;</button>' +
+    '<h2 class="v16-title">Perfil</h2>' +
+    '<div class="v16-profile-card"><span class="v16-avatar-wrap gold">' + avatarHtml(driver.photoUrl, driver.name, 'xl') +
+      '<span class="level-tag">&#9670; ' + escHtml(st.level.replace('Via ','')) + '</span></span>' +
+      '<div><b class="v16-profile-name">' + escHtml(driver.name) + '</b><br>' +
+      '<button type="button" class="v16-pill" onclick="openDriverInfo(\'publico\')">Ver perfil público</button></div></div>' +
+    '<h3 class="v16-section">Viagens</h3><div class="v16-grid2">' +
+      statCard(st.avgRating != null ? fmtRate(st.avgRating.toFixed(2)) + '&#9733;' : '--', 'Avaliação média em estrelas', g.rating.ok) +
+      statCard(fmtPct(st.trips.cancellationRate), 'Taxa de cancelamento', g.cancellation.ok) +
+      statCard(fmtPct(st.trips.acceptanceRate), 'Taxa de aceitação', g.acceptance.ok) +
+    '</div>' +
+    '<h3 class="v16-section">Entregas</h3><div class="v16-grid2">' +
+      statCard(fmtPct(st.deliveries.cancellationRate), 'Taxa de cancelamento', false) +
+      statCard(fmtPct(st.deliveries.acceptanceRate), 'Taxa de aceitação', false) +
+      statCard(fmtPct(st.deliveries.satisfactionRate), 'Taxa de satisfação', false) +
+      statCard(fmtPct(st.deliveries.punctualityRate), 'Taxa de pontualidade', false) +
+    '</div>' +
+    '<h3 class="v16-section">Relatórios</h3>' +
+    '<div class="v16-report-card">' + icon('receipt') + '<span>' + (st.totals.all ? st.totals.all + ' viagens e entregas concluídas no Via' : 'Não há relatórios para mostrar') + '</span></div>' +
+    '<h3 class="v16-section">Destaques da trajetória</h3><div class="v16-grid2">' +
+      '<div class="v16-highlight"><div class="v16-illo pin-illo">' + icon('pin') + '</div><b>' + st.totals.all + '</b><span>Total de viagens</span></div>' +
+      '<div class="v16-highlight"><div class="v16-illo">' + icon('calendar') + '</div><b>' + tenure + '</b><span>Tempo usando o Via</span></div>' +
+      '<div class="v16-highlight"><div class="v16-illo">' + icon('steering') + '</div><b>' + st.totals.trips + '</b><span>Viagens</span></div>' +
+      '<div class="v16-highlight"><div class="v16-illo">' + icon('bag') + '</div><b>' + st.totals.deliveries + '</b><span>Entregas</span></div>' +
+    '</div>');
+}
+function contaRow(iconName, label, action){
+  return '<button type="button" class="v16-conta-row" onclick="' + action + '">' + icon(iconName) + '<span>' + label + '</span><span class="menu-chev">›</span></button>';
+}
+function openDriverConta(){
+  drvScreen(
+    '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Conta</h2>' +
+    '<button type="button" class="v16-vehicle-row" onclick="openDriverDetails(\'Veículo\')">' +
+      (driver.carPhotoUrl ? '<span class="v16-avatar"><img src="'+escHtml(driver.carPhotoUrl)+'" alt=""></span>' : '<span class="v16-avatar vehicle-ava">' + icon('steering') + '</span>') +
+      '<span class="grow"><b>Veículos</b><small>' + escHtml(driver.carModel || '—') + ' ' + escHtml(driver.plate || '') + '</small></span></button>' +
+    '<nav class="v16-conta-list" aria-label="Conta">' +
+      contaRow('bag','Portal de oportunidades',"showDrvTab('discover')") +
+      contaRow('idcard','Documentos',"openDriverDetails('Documentos')") +
+      contaRow('cash','Repasse de ganhos',"openDriverWallet()") +
+      contaRow('receipt','Informações fiscais',"openDriverInfo('fiscal')") +
+      contaRow('pin','Gerenciar conta do Via',"openDriverDetails('Configurações')") +
+      contaRow('pin','Editar endereço',"openDriverInfo('endereco')") +
+      contaRow('info','Sobre',"openDriverInfo('sobre')") +
+      contaRow('verified','Seguro',"openDriverInfo('seguro')") +
+      contaRow('verified','Privacidade',"openDriverInfo('privacidade')") +
+      contaRow('sliders','Configurações do app',"openDriverDetails('Configurações')") +
+    '</nav><div class="drv-menu-div"></div>' +
+    '<button type="button" class="v16-conta-row plain" onclick="showEntry()"><span>Trocar conta</span><span class="menu-chev">›</span></button>' +
+    '<button type="button" class="v16-sair" onclick="logoutDriver()">Sair</button>');
+}
+function openDriverDetails(heading){
+  const home = $('drv-menu-home'), scr = $('drv-screen'), det = $('drv-account-details');
+  if (home) home.classList.add('hidden');
+  if (scr) scr.classList.add('hidden');
+  if (det) det.classList.remove('hidden');
+  setTimeout(() => scrollToHeading(heading), 60);
+}
+async function openDriverWallet(){
+  const st = __drvStats || await loadDriverStats(); if (!st) return toast('Não consegui carregar a carteira agora.');
+  const w = st.wallet;
+  const repasses = (w.withdrawals || []).map(x =>
+    '<div class="v16-repasse">' + icon('bolt') + '<span class="grow"><b>Saque Via</b><small>' +
+    new Date(x.createdAt).toLocaleDateString('pt-BR') + ' · ' + escHtml(x.status === 'requested' ? 'solicitado' : x.status) +
+    '</small></span><b>' + BRL(x.amountCents) + '</b></div>').join('');
+  drvScreen(
+    '<div class="v16-toprow"><button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Fechar">&#10005;</button><b>Carteira</b></div>' +
+    '<div class="v16-saldo"><small>Saldo</small><b class="v16-saldo-value">' + BRL(w.creditCents) + '</b>' +
+      (w.pendingWithdrawal ? '<span>Transferência solicitada: ' + BRL(w.pendingWithdrawal.amountCents) + ' (aguardando o admin)</span>' : '<span>Crédito disponível para aceitar corridas</span>') +
+      '<button type="button" class="v16-transferir" onclick="showDrvTab(\'earnings\');setTimeout(()=>scrollToHeading(\'Carteira e crédito\'),80)">' + icon('bolt') + ' Transferir</button></div>' +
+    '<div class="v16-row-between"><h3 class="v16-section">Repasses de ganhos</h3><button type="button" class="v16-link" onclick="showDrvTab(\'earnings\')">Ver tudo</button></div>' +
+    '<p class="mut">Últimos repasses de ganhos</p>' +
+    '<div class="v16-repasses">' + (repasses || '<p class="mut">Nenhum repasse ainda. Solicite um saque em Ganhos.</p>') + '</div>' +
+    '<div class="v16-pix-row">' + icon('bank') + '<span class="grow"><b>Forma de repasse de ganhos</b><small>' +
+      (w.pixKeyMasked ? 'Pix ' + escHtml(w.pixKeyMasked) : 'Nenhuma chave Pix cadastrada ainda') + '</small></span><span class="menu-chev">›</span></div>');
+}
+async function openViaPro(){
+  const st = __drvStats || await loadDriverStats(); if (!st) return toast('Não consegui carregar o Via Pro agora.');
+  const g = st.goals;
+  const goalRow = (goal, fmt) => {
+    const pct = goal.value == null ? 0 : Math.min(100, Math.round((goal.label.includes('cancelamento') ? (goal.value <= goal.target ? 100 : Math.max(0, 100 - (goal.value - goal.target) * 4)) : goal.value / goal.target * 100)));
+    return '<div class="v16-goal"><div class="v16-row-between"><b>' + goal.label + '</b><span>' + fmt(goal.value) + ' / meta ' + fmt(goal.target) + (goal.ok ? ' <small class="v16-pro-badge">&#10003; Via Pro</small>' : '') + '</span></div>' +
+      '<div class="progress"><div style="width:' + pct + '%"></div></div></div>';
+  };
+  drvScreen(
+    '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Via Pro</h2>' +
+    '<div class="v16-profile-card"><span class="level-diamond big">&#9670;</span><div><b class="v16-profile-name">' + escHtml(st.level) + '</b><br><span class="mut">Seu nível atual no Via</span></div></div>' +
+    '<h3 class="v16-section">Suas metas</h3>' +
+    goalRow(g.rating, v => v == null ? '--' : fmtRate(Number(v).toFixed(2)) + '&#9733;') +
+    goalRow(g.acceptance, v => fmtPct(v)) +
+    goalRow(g.cancellation, v => fmtPct(v)) +
+    goalRow(g.identity, v => v ? 'verificada' : 'pendente') +
+    '<h3 class="v16-section">Benefícios</h3>' +
+    '<div class="v16-report-card">' + icon('trophy') + '<span>Motoristas bem avaliados e verificados têm prioridade no modo segurança e nas missões com bônus em Ganhos.</span></div>' +
+    '<button type="button" class="btn big" onclick="showDrvTab(\'earnings\')">Ver missões e ganhos</button>');
+}
+function openDriverReferrals(){
+  drvScreen(
+    '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Indicações</h2>' +
+    '<div class="v16-report-card">' + icon('megaphone') + '<span>Seu código de indicação: <b>' + escHtml(driver.referralCode || '—') + '</b><br>Quem usa ganha cupom de R$ 5 e você também.</span></div>' +
+    '<button type="button" class="btn big" onclick="shareReferral()">Compartilhar código</button>');
+}
+function openDriverInfo(kind){
+  const texts = {
+    dicas: ['Dicas e informações','Fique online nos horários de pico, mantenha o crédito positivo para aceitar corridas e confira as zonas de demanda no Descubra.'],
+    publico: ['Perfil público','O passageiro vê seu nome, foto, avaliação, veículo e placa ao aceitar a corrida. Nada além disso é compartilhado.'],
+    fiscal: ['Informações fiscais','Seus ganhos ficam registrados em Ganhos e no extrato da Carteira. Para nota ou declaração, fale com o admin pelo suporte.'],
+    endereco: ['Editar endereço','Seu endereço de cadastro é conferido pelo admin. Para alterar, fale com o suporte na Entrada.'],
+    sobre: ['Sobre o Via','Via é o aplicativo de corridas e entregas de Boituva/SP: passageiro, motorista e admin ligados em tempo real.'],
+    seguro: ['Seguro','O Via não vende seguro dentro do app. Em emergência, use o escudo de segurança (190/192) durante a corrida.'],
+    privacidade: ['Privacidade','Coletamos nome, telefone, documentos e localização só para operar as corridas. Não vendemos seus dados.'],
+  };
+  const t = texts[kind] || texts.sobre;
+  drvScreen('<button type="button" class="v16-close" onclick="openDriverConta()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">' + t[0] + '</h2><p class="v16-info-text">' + t[1] + '</p>');
+}
+
+// ---- passageiro: Conta v16 (branca) ----
+async function renderPaxAccountV16(){
+  const box = $('pax-account-v16'); if (!box) return;
+  if (!passenger) { box.innerHTML = '<p class="mut">Entre para ver sua conta.</p>'; return; }
+  try { __paxSummary = await api('/api/passengers/' + passenger.id + '/account-summary'); } catch { __paxSummary = null; }
+  const s = __paxSummary;
+  const rating = s && s.avgRating != null ? '&#9733; ' + fmtRate(s.avgRating.toFixed(2)) : '&#9733; --';
+  const verified = s && s.verified;
+  const loy = s && s.loyalty;
+  const sc = s && s.safetyCheck;
+  const ringPct = sc ? Math.round(sc.done / sc.total * 100) : 0;
+  const row = (ic, title, sub, action, badge) =>
+    '<button type="button" class="pax-conta-row" onclick="' + action + '">' + icon(ic) +
+    '<span class="grow"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
+    (badge ? '<span class="pax-novo">' + badge + '</span>' : '') + '</button>';
+  const info = (title, text) => "openPaxInfo('" + title + "','" + text + "')";
+  box.innerHTML =
+    '<div class="pax-conta-head"><div class="grow"><h2 class="pax-conta-name">' + escHtml(passenger.name) + '</h2>' +
+      '<span class="pax-chip">' + rating + '</span> <span class="pax-chip">' + (verified ? 'Verificado' : 'Não verificado') + '</span></div>' +
+      avatarHtml(passenger.photoUrl, passenger.name, 'xl gray') + '</div>' +
+    '<div class="pax-grid2">' +
+      '<button type="button" class="pax-tile" onclick="showPaxTab(\'help\')">' + icon('info') + '<span>Ajuda</span></button>' +
+      '<button type="button" class="pax-tile" onclick="showPaxTab(\'wallet\')">' + icon('cash') + '<span>Carteira</span></button>' +
+      '<button type="button" class="pax-tile" onclick="scrollToHeading(\'Segurança\')">' + icon('verified') + '<span>Segurança</span></button>' +
+      '<button type="button" class="pax-tile" onclick="scrollToHeading(\'Suporte (falar com o admin)\')">' + icon('megaphone') + '<span>Mensagens</span></button>' +
+    '</div>' +
+    '<button type="button" class="pax-card" onclick="scrollToHeading(\'Fidelidade\')"><span class="grow"><b>Via Fidelidade</b><small>' +
+      (loy ? loy.level + ' · ' + loy.points + ' pontos' + (loy.missing ? ' · faltam ' + loy.missing + ' para o cupom de ' + BRL(loy.couponCents) : '') : 'Pontos a cada viagem') +
+      '</small></span>' + icon('trophy') + '</button>' +
+    '<button type="button" class="pax-card" onclick="scrollToHeading(\'Segurança\')"><span class="grow"><b>Checagem de segurança</b><small>' +
+      (sc ? sc.items.filter(i=>!i.done).map(i=>i.label).join(', ') || 'Tudo certo por aqui' : 'Confira seus itens de segurança') +
+      '</small></span><span class="pax-ring" style="--pct:' + ringPct + '"><b>' + (sc ? sc.done + '/' + sc.total : '--') + '</b></span></button>' +
+    '<div class="pax-card static"><span class="grow"><b>Redução estimada de CO₂</b><small>' +
+      (s && s.co2.rides ? s.co2.savedKg + ' kg evitados em ' + s.co2.rides + ' viagens (' + s.co2.km + ' km) — estimativa' : 'Suas viagens com menor emissão aparecem aqui') +
+      '</small></span>' + icon('trend') + '</div>' +
+    '<button type="button" class="pax-card" onclick="shareReferral()"><span class="grow"><b>Traga amigos para o Via</b><small>Indique com o código ' +
+      escHtml((s && s.referralCode) || passenger.referralCode || '—') + ' e vocês ganham cupom de R$ 5</small></span>' + icon('megaphone') + '</button>' +
+    '<nav class="pax-conta-list" aria-label="Conta do passageiro">' +
+      row('pin','Família','Contatos de confiança e corrida para terceiros',"scrollToHeading('Contatos de confiança')") +
+      row('sliders','Configurações','','scrollToHeading(\'Configurações\')') +
+      row('verified','Idosos','Gerencie a experiência da sua conta sênior',"scrollToHeading('Acessibilidade')",'Novidade') +
+      row('bag','Enviar um presente','Cupom de indicação para um amigo','shareReferral()') +
+      row('idcard','Contatos','Gerencie seus contatos no Via',"scrollToHeading('Contatos de confiança')") +
+      row('steering','Ganhe dinheiro dirigindo ou fazendo entregas','','location.href=\'/motorista\'') +
+      row('pin','Grupos salvos','Favoritos e dividir tarifa',"scrollToHeading('Favoritos')") +
+      row('bag','Crie seu Perfil Corporativo','Automatize as despesas com viagens a trabalho',info('Perfil Corporativo','Fale com o admin pelo suporte para ativar viagens a trabalho na sua empresa.')) +
+      row('bank','Via para Empresas','',info('Via para Empresas','Empresas de Boituva podem falar com o admin pelo suporte para condições especiais.')) +
+      row('trophy','Vantagens de parceiros','',info('Vantagens de parceiros','Cupons e promoções ativas ficam na sua Carteira.')) +
+      row('pin','Gerenciar conta do Via','','scrollToHeading(\'Configurações\')') +
+      row('info','Jurídico','','showPaxTab(\'help\')') +
+    '</nav>' +
+    '<p class="pax-version">Via v16.0.0</p>';
+}
+function openPaxInfo(title, text){ toast(title + ': ' + text); }

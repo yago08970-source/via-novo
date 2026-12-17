@@ -594,3 +594,41 @@ Assets `v16`, service worker `via-v15`, versão `15.0.0`,
 teste `test-v15.mjs` (35 checks; total 577 PASS, 0 FAIL).
 Verificação visual: sem navegador headless na VM — o aceite é o novo
 print do dono no celular após publicar.
+
+## v16 — telas internas padrão Uber (prints reais do motorista e do passageiro)
+
+Motorista (escuro): aba **Menu** com foto/iniciais + selo dourado do nível,
+nome e avaliação, itens grandes **Indicações, Descubra, Via Pro, Carteira,
+Conta** e, abaixo do divisor, **Ajuda** e **Dicas e informações**.
+**Perfil** (toque na foto/nome): card com anel dourado e selo do nível,
+"Ver perfil público", cards 2 colunas de **Viagens** (avaliação, cancelamento,
+aceitação, com selo **✓ Via Pro** quando dentro da meta), **Entregas**
+(cancelamento/aceitação/satisfação/pontualidade, `--` sem dado), **Relatórios**
+e **Destaques da trajetória** (total, tempo no Via desde o cadastro, viagens,
+entregas). **Conta**: Veículos (modelo/placa reais) e lista completa
+(Portal de oportunidades, Documentos, Repasse de ganhos, Informações fiscais,
+Gerenciar conta do Via, Editar endereço, Sobre, Seguro, Privacidade,
+Configurações do app), **Trocar conta** e **Sair** em vermelho.
+**Carteira**: saldo enorme, pill **⚡ Transferir**, repasses reais e forma de
+repasse com chave Pix **mascarada** (nunca inteira na API). **Via Pro**:
+nível atual, metas (avaliação ≥4,8, aceitação ≥70%, cancelamento ≤15%,
+identidade) com progresso real e benefícios existentes. Badge de não lidas
+na aba **Entrada**. Endpoint novo `GET /api/drivers/:id/profile-stats` —
+todas as taxas calculadas das corridas/ofertas reais; sem dado = `null`
+(`--` na tela), nunca número inventado.
+
+Passageiro (branco): **Conta** com nome grande, chips de avaliação e
+Verificado/Não verificado reais, avatar à direita, grade 2×2
+**Ajuda/Carteira/Segurança/Mensagens**, cartões **Via Fidelidade** (pontos/
+nível reais), **Checagem de segurança** com anel X/6 real (PIN, contato de
+confiança, compartilhar, emergência, verificação, modo seguro), **CO₂**
+estimado das viagens reais e **Traga amigos** (indicação real), lista completa
+(Família, Configurações, Idosos com selo Novidade, Enviar um presente,
+Contatos, Ganhe dinheiro dirigindo, Grupos salvos, Perfil Corporativo, Via
+para Empresas, Vantagens de parceiros, Gerenciar conta do Via, Jurídico) e
+versão no rodapé. Endpoint novo `GET /api/passengers/:id/account-summary`.
+Linhas sem serviço externo abrem tela honesta simples.
+
+Assets `v17`, service worker `via-v16`, versão `16.0.0`,
+teste `test-v16.mjs` (25 checks; total 602 PASS — v8 batch é flake de timing
+pré-existente, 34/34 ao repetir).

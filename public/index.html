@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=16">
+<link rel="stylesheet" href="/styles.css?v=17">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -327,7 +327,8 @@
 
     <!-- Conta -->
     <div class="subpane hidden" data-ppane="account">
-      <h2>Conta</h2>
+      <div id="pax-account-v16"><p class="mut">Carregando sua conta…</p></div>
+      <h2 class="hidden">Conta</h2>
       <div class="card profile-card">
         <div class="avatar big-avatar" id="pax-avatar">?</div>
         <div class="grow"><b id="pax-who">— não logado</b><br>
@@ -541,6 +542,9 @@
 
       <!-- Conta -->
       <div class="subpane hidden" data-dpane="account">
+        <div id="drv-menu-home"></div>
+        <div id="drv-screen" class="hidden"></div>
+        <div id="drv-account-details" class="hidden">
         <h2>Conta do motorista</h2>
         <div class="card profile-card">
           <div class="avatar big-avatar" id="drv-avatar">?</div>
@@ -604,6 +608,7 @@
         <div class="row" style="margin-top:18px">
           <button class="btn" onclick="showEntry()"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a4 4 0 0 1 4 4v1"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7a4 4 0 0 1-4-4v-1"/></svg><span>Trocar modo</span></button>
           <button class="btn red" onclick="logoutDriver()">Sair da conta</button>
+        </div>
         </div>
       </div>
     </div>
@@ -823,6 +828,6 @@
 <div id="v12-modal-root"></div>
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=16"></script>
+<script src="/app.js?v=17"></script>
 </body>
 </html>

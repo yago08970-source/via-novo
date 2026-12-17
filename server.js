@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS vehicle_costs (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='15.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='16.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -1553,7 +1553,7 @@ const server = http.createServer(async (req, res) => {
       html = html.replace(/<title>[^<]*<\/title>/, '<title>' + cfg.title + '</title>');
       html = html.replace(/href="\/manifest[^"]*\.webmanifest"/, 'href="' + cfg.manifest + '"');
       html = html.replace(/name="theme-color" content="[^"]*"/, 'name="theme-color" content="' + cfg.theme + '"');
-      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=16').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=16');
+      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=17').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=17');
       html = html.replace('</head>', '<script>window.__VIA_APP__=' + JSON.stringify(cfg.app) + ';</script></head>');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(html);
@@ -1561,7 +1561,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=16', '/app.js?v=16', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=17', '/app.js?v=17', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v13';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -2015,6 +2015,82 @@ const server = http.createServer(async (req, res) => {
         maintenance: maintenanceInfo(id), profit: maintenanceInfo(id)?.profit || null,
         fatigue: fatigueInfo(id), smartNotifications: smartNotifications('driver', id),
         weather: weatherSummary(), activeIncentives: activeIncentives(drv?drv.lat:null, drv?drv.lng:null) });
+    }
+
+    // ---- v16: perfil/carteira/Via Pro do motorista + conta do passageiro (dados reais) ----
+    const mDrvProfile = pathname.match(/^\/api\/drivers\/(\d+)\/profile-stats$/);
+    if (method === 'GET' && mDrvProfile) {
+      const id = +mDrvProfile[1];
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(id);
+      if (!drv) return sendJson(res, 404, { error: 'Motorista não encontrado.' });
+      const cnt = (q, ...a) => db.prepare(q).get(id, ...a).c;
+      const statsFor = (kind) => {
+        const completed = cnt("SELECT COUNT(*) c FROM rides WHERE driverId=? AND kind=? AND status='completed'", kind);
+        const cancelled = cnt("SELECT COUNT(*) c FROM rides WHERE driverId=? AND kind=? AND status='cancelled' AND cancelledBy='driver'", kind);
+        const finished = cnt("SELECT COUNT(*) c FROM rides WHERE driverId=? AND kind=? AND status IN ('completed','cancelled')", kind);
+        const offersTotal = db.prepare("SELECT COUNT(*) c FROM offers o JOIN rides r ON r.id=o.rideId WHERE o.driverId=? AND r.kind=?").get(id, kind).c;
+        const offersAccepted = db.prepare("SELECT COUNT(*) c FROM offers o JOIN rides r ON r.id=o.rideId WHERE o.driverId=? AND r.kind=? AND o.status='accepted'").get(id, kind).c;
+        return { completed, cancelledByDriver: cancelled, finished,
+          cancellationRate: finished ? Math.round(cancelled/finished*100) : null,
+          offersTotal, offersAccepted,
+          acceptanceRate: offersTotal ? Math.round(offersAccepted/offersTotal*100) : null };
+      };
+      const ratings = db.prepare("SELECT COALESCE(AVG(ratingDriver),0) avg, COUNT(ratingDriver) n FROM rides WHERE driverId=? AND kind='ride' AND ratingDriver IS NOT NULL").get(id);
+      const delivRatings = db.prepare("SELECT COALESCE(AVG(ratingDriver),0) avg, COUNT(ratingDriver) n FROM rides WHERE driverId=? AND kind='delivery' AND ratingDriver IS NOT NULL").get(id);
+      const punctual = db.prepare("SELECT COUNT(*) total, SUM(CASE WHEN arrivedAt IS NOT NULL AND acceptedAt IS NOT NULL AND (julianday(arrivedAt)-julianday(acceptedAt))*1440 <= COALESCE(durationMin,10)+10 THEN 1 ELSE 0 END) onTime FROM rides WHERE driverId=? AND kind='delivery' AND status='completed' AND arrivedAt IS NOT NULL").get(id);
+      const trips = statsFor('ride'), deliveries = statsFor('delivery');
+      const level = (drv.status === 'approved' && drv.identityVerified) ? 'Via Ouro' : (drv.status === 'approved' ? 'Via Prata' : 'Via Parceiro');
+      const avgRating = ratings.n ? +Number(ratings.avg).toFixed(2) : null;
+      const goals = {
+        rating: { label: 'Avaliação média', value: avgRating, target: 4.8, unit: '★', ok: avgRating != null && avgRating >= 4.8 },
+        acceptance: { label: 'Taxa de aceitação', value: trips.acceptanceRate, target: 70, unit: '%', ok: trips.acceptanceRate != null && trips.acceptanceRate >= 70 },
+        cancellation: { label: 'Taxa de cancelamento', value: trips.cancellationRate, target: 15, unit: '%', ok: trips.cancellationRate != null && trips.cancellationRate <= 15 },
+        identity: { label: 'Identidade verificada', value: drv.identityVerified ? 1 : 0, target: 1, unit: '', ok: !!drv.identityVerified },
+      };
+      const withdrawals = db.prepare('SELECT * FROM withdrawals WHERE driverId=? ORDER BY id DESC LIMIT 20').all(id);
+      const lastPix = withdrawals.find(w => w.pixKey);
+      const maskPix = k => { if (!k) return null; const t = String(k); return t.length <= 4 ? '••••' : '••••' + t.slice(-2); };
+      const pendingWithdrawal = withdrawals.find(w => w.status === 'requested') || null;
+      const unread = db.prepare("SELECT COUNT(*) c FROM notifications WHERE role='driver' AND userId=? AND read=0").get(id).c;
+      return sendJson(res, 200, {
+        driver: publicDriver(drv), level, avgRating, ratingsCount: ratings.n,
+        trips, deliveries: { ...deliveries,
+          satisfactionRate: delivRatings.n ? Math.round((delivRatings.avg/5)*100) : null,
+          punctualityRate: punctual.total ? Math.round((punctual.onTime||0)/punctual.total*100) : null },
+        totals: { trips: trips.completed, deliveries: deliveries.completed, all: trips.completed + deliveries.completed },
+        memberSince: drv.createdAt, goals,
+        wallet: { creditCents: drv.creditCents || 0, withdrawals: withdrawals.map(w => ({ ...w, pixKey: maskPix(w.pixKey) })), pendingWithdrawal: pendingWithdrawal ? { ...pendingWithdrawal, pixKey: maskPix(pendingWithdrawal.pixKey) } : null,
+          pixKeyMasked: maskPix(lastPix && lastPix.pixKey),
+          transactions: db.prepare('SELECT * FROM transactions WHERE driverId=? ORDER BY id DESC LIMIT 20').all(id) },
+        unreadNotifications: unread,
+      });
+    }
+    const mPaxAccount = pathname.match(/^\/api\/passengers\/(\d+)\/account-summary$/);
+    if (method === 'GET' && mPaxAccount) {
+      const id = +mPaxAccount[1];
+      const p = db.prepare('SELECT * FROM passengers WHERE id=?').get(id);
+      if (!p) return sendJson(res, 404, { error: 'Passageiro não encontrado.' });
+      const ratings = db.prepare("SELECT COALESCE(AVG(ratingPassenger),0) avg, COUNT(ratingPassenger) n FROM rides WHERE passengerId=? AND ratingPassenger IS NOT NULL").get(id);
+      let trusted = []; try { trusted = JSON.parse(p.trustedContactsJson || '[]'); } catch {}
+      const co2 = db.prepare("SELECT COALESCE(SUM(co2Kg),0) kg, COALESCE(SUM(distanceKm),0) km, COUNT(*) n FROM rides WHERE passengerId=? AND status='completed'").get(id);
+      const safetyItems = [
+        { key: 'pin', label: 'Código de embarque (PIN)', done: true },
+        { key: 'trusted', label: 'Contato de confiança', done: trusted.length > 0 },
+        { key: 'share', label: 'Compartilhar viagem', done: true },
+        { key: 'emergency', label: 'Emergência 190/192', done: true },
+        { key: 'verified', label: 'Conta verificada', done: !!p.verifiedBadge },
+        { key: 'safetyMode', label: 'Modo segurança reforçada', done: !!p.safetyMode },
+      ];
+      return sendJson(res, 200, {
+        passenger: publicPassenger(p),
+        avgRating: ratings.n ? +Number(ratings.avg).toFixed(2) : null, ratingsCount: ratings.n,
+        verified: !!p.verifiedBadge, loyalty: loyaltyInfo(id),
+        safetyCheck: { items: safetyItems, done: safetyItems.filter(i => i.done).length, total: safetyItems.length },
+        co2: { totalKg: +Number(co2.kg).toFixed(2), km: +Number(co2.km).toFixed(1), rides: co2.n,
+          savedKg: +Number(Math.max(0, co2.km * 0.12 - co2.kg)).toFixed(2) },
+        referralCode: p.referralCode, walletCents: p.walletCents || 0,
+        unreadNotifications: db.prepare("SELECT COUNT(*) c FROM notifications WHERE role='passenger' AND userId=? AND read=0").get(id).c,
+      });
     }
     const mDrvNear = pathname.match(/^\/api\/drivers\/nearby$/);
     if (method === 'GET' && mDrvNear) {
