@@ -127,7 +127,7 @@ check('fila offline no cliente', appJs.includes('via_offline_queue') && appJs.in
 check('SSE com backoff', appJs.includes('sseBackoffMs'));
 check('escudo de segurança + áudio MediaRecorder', indexHtml.includes('safety-shield-btn') && appJs.includes('MediaRecorder') && appJs.includes('openSafetyToolkit'));
 check('pin de embarque arrastável', appJs.includes('draggable: true') && appJs.includes('dragend'));
-check('assets v14 / SW via-v13', indexHtml.includes('/app.js?v=14') && sw.includes("const CACHE = 'via-v13'"));
+check('assets v15 / SW via-v14', indexHtml.includes('/app.js?v=15') && sw.includes("const CACHE = 'via-v14'"));
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   check(path + ' serve 200', r.status === 200);

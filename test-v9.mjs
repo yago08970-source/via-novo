@@ -124,7 +124,7 @@ let earn = await api(`/api/drivers/${drvId}/earnings`);
 check('ganhos trazem previsão v9', !!earn.forecast && Array.isArray(earn.forecast.next3Hours));
 
 // 8. risco da corrida + assistência visível ao motorista
-let ride = await api('/api/rides/request', 'POST', { passengerId: paxId, categoryId: 1, ...FROM, payment: 'dinheiro',
+let ride = await api('/api/rides/request', 'POST', { passengerId: paxId, categoryId: 1, ...FROM, payment: 'cash',
   assistanceFlag: 'cadeira de rodas', entranceNote: 'portão azul, entrada lateral' });
 check('corrida com score de risco calculado',
   ride.risk && typeof ride.risk.score === 'number' && ['baixo', 'médio', 'alto'].includes(ride.risk.level) && ride.risk.reasons.length >= 1,
@@ -184,8 +184,8 @@ let ops = await api('/api/admin/operations');
 check('operações incluem o resumo v9', !!ops.summary && !!ops.summary.summaryText);
 
 // 11. assets / apps / vazamento
-check('assets v14 / SW via-v13', indexHtml.includes('/app.js?v=14') && indexHtml.includes('/styles.css?v=14') &&
-  sw.includes("const CACHE = 'via-v13'") && sw.includes('/app.js?v=14'));
+check('assets v15 / SW via-v14', indexHtml.includes('/app.js?v=15') && indexHtml.includes('/styles.css?v=15') &&
+  sw.includes("const CACHE = 'via-v14'") && sw.includes('/app.js?v=15'));
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   check(path + ' serve 200', r.status === 200);

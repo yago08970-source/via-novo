@@ -66,10 +66,10 @@ check('categorias selecionáveis (borda preta 2px + fundo #f6f6f6)',
   styles.includes('.cat-row{min-height:84px'));
 check('categoria mostra lugares, chegada e preço bold à direita',
   appJs.includes('cat-seats') && appJs.includes('Chegada às') && styles.includes('.cat-price{font-size:18px}'));
-check('ilustração do carrinho na linha de categoria', appJs.includes("'<span class=\"cat-car\">' + carSvg()"));
+check('ilustração lateral do carro na linha de categoria (v14)', appJs.includes("'<span class=\"cat-car\">' + carSideSvg()") && appJs.includes('function carSideSvg()'));
 check('linha de pagamento + botão primário PRETO de confirmar',
   appJs.includes('pay-line') && appJs.includes('id="confirm-ride-btn"') &&
-  appJs.includes("'Confirmar Via ' + name") && styles.includes('.confirm-ride{position:sticky'));
+  appJs.includes("'Escolher Via ' + name") && styles.includes('.choose-actions .confirm-ride'));
 check('botão grande 56px', styles.includes('.btn.big{min-height:56px'));
 check('placa grande no cartão do motorista', styles.includes('.plate-badge{font-size:19px'));
 check('motorista: online pill gigante e uma ação gigante',
@@ -81,15 +81,15 @@ check('monocromático: logos pretos, verde só sinal',
   styles.includes('.brand .logo,.auth-logo{background:#111}') &&
   styles.includes('.admin-nav button.active .ic{color:#111}'));
 
-// ---- assets v14 / cache ----
-check('assets versionados v14', indexHtml.includes('/styles.css?v=14') && indexHtml.includes('/app.js?v=14'));
-check('service worker via-v13 com shell v10', sw.includes("const CACHE = 'via-v13'") && sw.includes('/app.js?v=14'));
+// ---- assets v15 / cache ----
+check('assets versionados v15', indexHtml.includes('/styles.css?v=15') && indexHtml.includes('/app.js?v=15'));
+check('service worker via-v14 com shell v10', sw.includes("const CACHE = 'via-v14'") && sw.includes('/app.js?v=15'));
 
 // ---- os 3 apps servem localmente ----
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com assets v14 e barra Para onde', r.status === 200 && t.includes('/app.js?v=14') && t.includes('where-bar'));
+  check(path + ' serve 200 com assets v15 e barra Para onde', r.status === 200 && t.includes('/app.js?v=15') && t.includes('where-bar'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem passwordHash', !ov.includes('passwordHash') && !ov.includes('resetToken'));

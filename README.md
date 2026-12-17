@@ -501,5 +501,54 @@ avançado saiu da superfície e mora atrás de **Opções** (corrida),
 - Recusar, cancelar, cheguei/iniciar/finalizar: 1 toque cada, sem
   rolar a tela nem abrir menu.
 
-Assets `v14`, service worker `via-v13`, versão `13.0.0`,
+Assets `v15`, service worker `via-v14`, versão `14.0.0`,
 teste `test-v13.mjs`. Publicar v12+v13 juntos.
+
+## v14 — padrão visual dos prints reais (motorista + passageiro)
+
+Redesenho visual/UX a partir dos 7 prints do app real no celular do
+dono (5 do motorista, 2 do passageiro). Marca continua **Via**;
+nenhum asset/nome de terceiro. Funções e APIs preservadas.
+
+**Motorista:** home offline near-black com headline grande da
+previsão real de Boituva, card de mapa escuro inset com bolhas
+rosa de dinâmico (só com zona quente real; valor = estimativa do
+extra sobre a corrida média), **Oportunidades**, pill azul
+**Ficar online** e nav de 5 abas (Página inicial / Descubra /
+Ganhos / Entrada / Menu). Ficar online abre o mapa com o círculo
+azul **COMEÇAR** + banner dourado do nível (**Via Ouro** =
+aprovado + identidade verificada; senão Via Prata/Parceiro).
+Online: mapa escuro tela cheia, topo com home circular + pill
+**◆ Via Ouro ▾** + busca, posição própria como **puck de seta**
+(anel branco, centro preto), barra mínima **Você está online**.
+Oferta sobre o mapa na hierarquia do print: chips categoria +
+**Exclusivo** + **X** recusar, preço enorme, **Est. de R$/km**,
+chips avaliação/verificado/bônus real, divisor, timeline
+ponto-linha-quadrado com tempos/endereços, **Aceitar** azul com
+preenchimento de contagem drenando. Sheet **Recomendado para
+você** com linhas, link azul e **FICAR OFFLINE** (círculo
+vermelho com mão). Corrida ativa mantém barra compacta + banner
+de navegação.
+
+**Passageiro:** home branca em feed, **sem mapa** — Localização
+atual / Caixa de entrada, abas **Via / Envios**, pílula
+**Para onde?** com **Mais tarde**, card de recentes (miniatura
+de mapa + relógio), **Para você** (Viagem / Enviar itens /
+Reserve / Promoções), cards de conforto e nav flutuante em
+pílula (Início / Opções / Atividade / Conta). Escolher viagem:
+mapa claro na metade superior com rota preta grossa e carros
+brancos de cima, pílula do destino + voltar circular, aviso
+**Preços maiores do que o normal** só com dinâmico real,
+categorias com ilustração lateral de carro branco (SVG próprio),
+nome + lugares, hora · min, selos com dado real, selecionada
+com borda preta grossa, linha de pagamento com ícone verde e
+botão preto **Escolher Via …** + botão calendário.
+
+Cores: near-black `#121212`, azul primário `#276EF1`, rosa
+dinâmico, vermelho offline, dourado nível; verde Via só em
+acentos pequenos. Verificação visual: sem navegador headless na
+VM — testes estruturais `test-v14.mjs` + checklist print→Via;
+o aceite visual é o print do dono no celular após publicar.
+
+Assets `v15`, service worker `via-v14`, versão `14.0.0`,
+teste `test-v14.mjs`.

@@ -116,13 +116,162 @@ const ICON_PATHS = {
   minus:'<path d="M5 12h14"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>',
   flag:'<path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/>',
-  cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/>'
+  cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/>',
+  sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  hand:'<path d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5v-1a1.5 1.5 0 0 1 3 0V10m0-6.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.2a7 7 0 0 1-5.6-2.8L3.6 14a1.7 1.7 0 0 1 2.7-2L8 13.5"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  trend:'<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  steering:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M3.5 10h5.7M14.8 10h5.7M12 15v6"/>',
+  verified:'<path d="M12 3l1.8 1.6 2.4-.4.7 2.3 2.2 1-1 2.2 1 2.2-2.2 1-.7 2.3-2.4-.4L12 18.4l-1.8-1.6-2.4.4-.7-2.3-2.2-1 1-2.2-1-2.2 2.2-1 .7-2.3 2.4.4L12 3z"/><path d="m9.2 11.8 2 2 3.6-3.8"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1" fill="currentColor" stroke="none"/>'
 };
 function icon(name, cls) {
   return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || ICON_PATHS.pin) + '</svg>';
 }
 
 function emptyState(iconName, text) { return '<div class="empty-state">' + icon(iconName) + '<p>' + text + '</p></div>'; }
+
+// ================= v14: padrão visual dos prints (motorista + passageiro) =================
+let __paxStage = 'home'; // home (feed branco) | search | choose | live
+let __drvStarting = false, __hasOffer = false, __hasActiveRide = false;
+function driverLevel() {
+  if (!driver) return 'Via Ouro';
+  if (driver.status === 'approved' && driver.identityVerified) return 'Via Ouro';
+  if (driver.status === 'approved') return 'Via Prata';
+  return 'Via Parceiro';
+}
+function updateV14Chrome() {
+  const b = document.body; if (!b) return;
+  const drvLogged = appMode === 'driver' && !!driver;
+  const paxLogged = appMode === 'passenger' && !!passenger;
+  const drvHome = drvLogged && drvTab === 'offers';
+  const drvOfflineHome = drvHome && !driver.online && !__drvStarting && !__hasOffer && !__hasActiveRide;
+  const drvOnlineHome = drvHome && !!driver.online && !__hasOffer && !__hasActiveRide;
+  b.classList.toggle('driver-offline-home', drvOfflineHome);
+  b.classList.toggle('driver-online-home', drvOnlineHome);
+  b.classList.toggle('driver-starting', drvLogged && __drvStarting);
+  b.classList.toggle('has-offer', drvLogged && __hasOffer);
+  b.classList.toggle('has-active-ride', drvLogged && __hasActiveRide);
+  b.classList.toggle('pax-home', paxLogged && paxTab === 'ride' && __paxStage === 'home');
+  b.classList.toggle('pax-search', paxLogged && paxTab === 'ride' && __paxStage === 'search');
+  b.classList.toggle('pax-choose', paxLogged && paxTab === 'ride' && __paxStage === 'choose');
+  b.classList.toggle('pax-live-stage', paxLogged && paxTab === 'ride' && __paxStage === 'live');
+  const show = (id, on) => { const el = $(id); if (el) el.classList.toggle('hidden', !on); };
+  show('drv-home-hero', drvOfflineHome);
+  show('drv-map-top', drvHome && (!!driver.online || __drvStarting || __hasOffer || __hasActiveRide));
+  show('drv-online-bar', drvOnlineHome);
+  show('drv-start', drvLogged && __drvStarting);
+  show('pax-map-top', paxLogged && paxTab === 'ride' && (__paxStage === 'choose' || __paxStage === 'live'));
+  // Mapa: passageiro só ao escolher viagem / ao vivo (home é feed branco, sem mapa)
+  if (paxLogged && paxTab === 'ride') show('map-wrap', __paxStage === 'choose' || __paxStage === 'live');
+  if (drvHome) show('map-wrap', true);
+  // Nav inferior some no mapa online/oferta/corrida (barra mínima assume) e ao escolher viagem
+  if (drvLogged) show('drv-bottomnav', !(drvOnlineHome || __drvStarting || __hasOffer || __hasActiveRide));
+  if (paxLogged) show('pax-bottomnav', !(__paxStage === 'choose' && paxTab === 'ride'));
+  const lvl = driverLevel();
+  if ($('drv-level-name')) $('drv-level-name').textContent = lvl;
+  if ($('drv-gold-level')) $('drv-gold-level').textContent = lvl;
+  if ($('drv-gold-sub')) $('drv-gold-sub').textContent = driver && driver.identityVerified ? 'Identidade verificada' : 'Complete a verificação de identidade';
+  if (drvOfflineHome || drvOnlineHome || __drvStarting) resizeMapSoon();
+}
+function openPaxSearch() {
+  __paxStage = 'search';
+  if (paxTab !== 'ride') showPaxTab('ride');
+  updateV14Chrome();
+  const i = $('dest-input');
+  if (i) setTimeout(() => i.focus({ preventScroll: true }), 120);
+  window.scrollTo(0, 0);
+}
+function openPaxSchedule() {
+  __paxStage = 'search';
+  if (paxTab !== 'ride') showPaxTab('ride');
+  updateV14Chrome();
+  const d = $('ride-options'); if (d) d.open = true;
+  focusSchedule();
+}
+function backToPaxSearch() {
+  __paxStage = 'search';
+  $('category-picker').classList.add('hidden');
+  if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden');
+  updateV14Chrome(); window.scrollTo(0, 0);
+}
+function backToPaxHome() { __paxStage = 'home'; updateV14Chrome(); window.scrollTo(0, 0); }
+function openRecommended() { renderRecommended(); $('drv-recommended').classList.remove('hidden'); }
+function closeRecommended() { $('drv-recommended').classList.add('hidden'); }
+async function goOfflineFromSheet() { closeRecommended(); if (driver && driver.online) await toggleOnline(); }
+async function confirmStartOnline() { __drvStarting = false; updateV14Chrome(); await toggleOnline(true); }
+function renderRecommended() {
+  const box = $('rec-rows'); if (!box) return;
+  const e = lastEarnings || {}, f = e.forecast || {};
+  const best = (f.next3Hours || []).slice().sort((a, b2) => (b2.expectedRides || 0) - (a.expectedRides || 0))[0];
+  const rows = [
+    ['trend', best ? 'Tendências: demanda ' + best.demandLevel + ' por volta das ' + best.label + ' em Boituva' : 'Tendências: veja a previsão de demanda em Descubra', "closeRecommended();showDrvTab('discover')"],
+    ['gift', 'Promoções e missões: confira o que está valendo para você', "closeRecommended();showDrvTab('support')"],
+    ['steering', 'Tempo ao volante hoje: ' + (e.onlineSecondsToday >= 3600 ? (e.onlineHoursToday || 0) + 'h' : Math.round((e.onlineSecondsToday || 0) / 60) + ' min') + ' — descanse quando precisar', "closeRecommended();showDrvTab('earnings')"],
+    ['trophy', driverLevel() + ': ' + (driver && driver.identityVerified ? 'identidade verificada e conta aprovada' : 'verifique sua identidade para subir de nível'), "closeRecommended();showDrvTab('account')"]
+  ];
+  box.innerHTML = rows.map(r => `<button type="button" class="rec-row" onclick="${r[2]}"><span class="rec-ico">${icon(r[0])}</span><span>${escHtml(r[1])}</span></button>`).join('');
+  const off = $('rec-offline-btn');
+  if (off) off.classList.toggle('hidden', !(driver && driver.online));
+}
+function renderDriverHomeV14(e) {
+  const f = (e && e.forecast) || {};
+  const hours = f.next3Hours || [];
+  const best = hours.slice().sort((a, b2) => (b2.expectedRides || 0) - (a.expectedRides || 0))[0];
+  const surge = (f.surgeHint && f.surgeHint.multiplier) || 100;
+  const head = $('drv-home-headline'), sub = $('drv-home-sub');
+  if (head && sub) {
+    if (surge > 100) {
+      head.textContent = 'Boituva: ganhos altos hoje';
+      sub.textContent = 'Preço dinâmico de ' + (surge / 100).toFixed(2).replace('.', ',') + 'x agora' + (best ? ' — demanda ' + best.demandLevel + ' por volta das ' + best.label + '.' : '.');
+    } else if (best && best.demandLevel === 'alta') {
+      head.textContent = 'Boituva: demanda alta por volta das ' + best.label;
+      sub.textContent = 'A previsão indica cerca de ' + best.expectedRides + ' pedidos nesse horário. Fique online perto do Centro.';
+    } else if (best) {
+      head.textContent = 'Boituva: veja onde estão os ganhos hoje';
+      sub.textContent = 'Demanda ' + best.demandLevel + ' por volta das ' + best.label + ' — cerca de ' + best.expectedRides + ' pedidos previstos. ' + (f.recommendation || '');
+    }
+  }
+  // Bolhas rosa de dinâmico no card do mapa (só com zona quente real)
+  const avgFare = (f.goalOptimizer && f.goalOptimizer.avgRideCents) || (best && best.avgFareCents) || 1500;
+  const hot = (f.zones || []).filter(z => z.multiplier > 100).slice(0, 3);
+  const bubbles = $('surge-bubbles');
+  if (bubbles) {
+    const pos = [[58, 30], [24, 52], [72, 62]];
+    bubbles.innerHTML = hot.map((z, i) => {
+      const extra = Math.round((z.multiplier - 100) / 100 * avgFare);
+      return `<span class="surge-bubble" style="left:${pos[i][0]}%;top:${pos[i][1]}%" title="Dinâmico ${z.label} nesta zona (estimativa sobre a corrida média)">+${BRL(extra)}</span>`;
+    }).join('');
+  }
+  // Oportunidades (linhas limpas, dados reais)
+  const opps = $('drv-opps');
+  if (opps) {
+    const items = [];
+    if (best) items.push(['trend', 'Melhor horário: ' + best.label, 'demanda ' + best.demandLevel + ' • ~' + best.expectedRides + ' pedidos • dinâmico previsto ' + best.surgeLabel, "showDrvTab('discover')"]);
+    (f.activeIncentives || []).slice(0, 2).forEach(inc => items.push(['gift', inc.label || inc.title || 'Incentivo ativo', inc.description || 'Confira as regras na Entrada', "showDrvTab('support')"]));
+    if (e && e.mission) items.push(['trophy', 'Missão em andamento', 'Veja o progresso em Ganhos', "showDrvTab('earnings')"]);
+    if (!items.length) items.push(['compass', 'Descubra onde ganhar mais', 'Previsão de demanda e zonas quentes de Boituva', "showDrvTab('discover')"]);
+    opps.innerHTML = items.map(it => `<button type="button" class="opp-row" onclick="${it[3]}"><span class="opp-ico">${icon(it[0])}</span><span class="opp-text"><b>${escHtml(it[1])}</b><small>${escHtml(it[2])}</small></span><span class="menu-chev" aria-hidden="true">›</span></button>`).join('');
+  }
+  renderDiscover(e);
+}
+function renderDiscover(e) {
+  const box = $('drv-discover'); if (!box) return;
+  const f = (e && e.forecast) || (lastEarnings && lastEarnings.forecast) || {};
+  const hours = f.next3Hours || [];
+  const hot = (f.zones || []).filter(z => z.multiplier > 100);
+  box.innerHTML =
+    `<div class="discover-hero"><b>${escHtml($('drv-home-headline') ? $('drv-home-headline').textContent : 'Boituva hoje')}</b><p>${escHtml(f.recommendation || 'Fique perto do Centro e dos pontos de maior movimento.')}</p></div>` +
+    (hours.length ? '<h3>Próximas horas</h3><div class="forecast-hours">' + hours.map(h =>
+      `<div class="forecast-hour"><small>${h.label}</small><b>${h.surgeLabel}</b><small>demanda ${h.demandLevel}<br>~${h.expectedRides} pedidos</small></div>`).join('') + '</div>' : '') +
+    '<h3>Zonas com preço dinâmico</h3>' +
+    (hot.length ? hot.map(z => `<div class="opp-row static"><span class="opp-ico pink">${icon('flame')}</span><span class="opp-text"><b>Dinâmico ${z.label}</b><small>${z.demand} pedido(s) • ${z.supply} motorista(s) online nesta zona</small></span></div>`).join('')
+      : '<p class="mut">Sem preço dinâmico agora. Quando uma zona esquentar, ela aparece aqui e no mapa.</p>') +
+    `<button type="button" class="btn big drv-online-pill discover-cta" onclick="showDrvTab('offers')">${driver && driver.online ? 'Voltar ao mapa' : 'Ficar online'}</button>` +
+    (f.basis ? '<p class="mut">Previsão por ' + escHtml(f.basis) + '.</p>' : '');
+}
+
 const STATUS_LABEL = { requesting:'Procurando motorista', searching:'Procurando motorista', offers:'Aguardando resposta', scheduled:'Agendada', accepted:'Motorista a caminho', arrived:'Motorista chegou', in_progress:'Em viagem', completed:'Concluída', cancelled:'Cancelada', pending:'Pendente', approved:'Aprovado', rejected:'Rejeitado', blocked:'Bloqueado' };
 const PAYMENT_LABEL = { pix:'Pix', cash:'Dinheiro', dinheiro:'Dinheiro', card:'Cartão', cartao:'Cartão', wallet:'Saldo Via' };
 const VEHICLE_LABEL = { carro:'Carro', moto:'Moto' };
@@ -198,14 +347,14 @@ let leafletRoute = { solid: null, solidCase: null, dashed: null, dashedCase: nul
 let lastFitKey = '', lastOfferRouteKey = '';
 function routeColors() {
   return mapStyleNow === 'dark'
-    ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#22c55e', dashedCase: 'rgba(0,0,0,.65)' }
-    : { solid: '#111827', solidCase: 'rgba(255,255,255,.95)', dashed: '#16a34a', dashedCase: 'rgba(255,255,255,.95)' };
+    ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#d7dde6', dashedCase: 'rgba(0,0,0,.65)' }
+    : { solid: '#111827', solidCase: 'rgba(255,255,255,.95)', dashed: '#4b5563', dashedCase: 'rgba(255,255,255,.95)' };
 }
 function ensureMapLayers(m) {
   try {
     addBuildings3D(m, mapStyleNow === 'dark'); // prédios ANTES: a rota fica por cima
     if (!m.getSource('via-heat')) m.addSource('via-heat', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!m.getLayer('via-heat')) m.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': ['+', 14, ['*', ['coalesce', ['get', 'weight'], 1], 6]], 'circle-color': '#f97316', 'circle-opacity': 0.38, 'circle-blur': 0.5 } });
+    if (!m.getLayer('via-heat')) m.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': ['+', 14, ['*', ['coalesce', ['get', 'weight'], 1], 6]], 'circle-color': '#ec4899', 'circle-opacity': 0.38, 'circle-blur': 0.5 } });
     const c = routeColors();
     if (!m.getSource('via-route')) m.addSource('via-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solidCase, 'line-width': 10, 'line-opacity': 0.95 } });
@@ -564,7 +713,7 @@ function useGPS() {
     catch { setFrom(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`); }
   }, () => toast('Permita o GPS para usar sua localização.'));
 }
-function clearDest() { to = null; if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden'); if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
+function clearDest() { to = null; __paxStage = 'search'; updateV14Chrome(); if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden'); if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
 
 // Busca de endereço (Nominatim) com sugestões ao digitar.
 let destTimer = null;
@@ -650,7 +799,7 @@ async function loadFavorites() {
     if ($('fav-list-account')) $('fav-list-account').innerHTML = favHtml;
   } catch {}
 }
-function useFavorite(lat, lng, address) { setTo(lat, lng, address); $('dest-input').value = address; toast('Destino: ' + address); }
+function useFavorite(lat, lng, address) { setTo(lat, lng, address); $('dest-input').value = address; if (from) showCategories(); else { openPaxSearch(); toast('Destino: ' + address + ' — confirme a origem.'); } }
 async function addFavorite() {
   if (!passenger) return toast('Cadastre-se / entre primeiro.');
   const label = $('fav-label').value.trim(), address = $('fav-address').value.trim();
@@ -766,11 +915,7 @@ async function loadNearbyDrivers() {
     });
   } catch {}
 }
-function focusWhere() {
-  const i = $('dest-input'); if (!i) return;
-  i.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  setTimeout(() => i.focus({ preventScroll: true }), 350);
-}
+function focusWhere() { openPaxSearch(); }
 function focusSchedule() {
   const i = $('sched-datetime'); if (!i) return;
   i.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -781,7 +926,7 @@ function selectCategory(id, name) {
   selectedCat = { id, name };
   document.querySelectorAll('.cat-row').forEach(r => r.classList.toggle('selected', +r.dataset.cat === id));
   const b = $('confirm-ride-btn');
-  if (b) b.textContent = 'Confirmar Via ' + name;
+  if (b) b.textContent = 'Escolher Via ' + name;
 }
 async function showCategories() {
   if (!from || !to) return toast('Defina origem (GPS ou toque no mapa) e destino.');
@@ -790,14 +935,14 @@ async function showCategories() {
   const q = quoteInfo || { distanceKm: routeInfo.distanceKm, durationMin: routeInfo.durationMin, surge: { multiplier: 100, active: false }, categories: null };
   const km = q.distanceKm;
   const surgeNote = q.surge && q.surge.active
-    ? `<div class="card surge-note">" + icon('bolt') + " <b>Preço dinâmico ${(q.surge.multiplier / 100).toFixed(2).replace('.', ',')}x</b> — muita gente pedindo e poucos motoristas agora (${q.surge.demand} pedidos / ${q.surge.supply} online). O preço já inclui o dinâmico.</div>` : '';
+    ? `<div class="surge-note-line">${icon('trend')}<span>Preços maiores do que o normal</span><span class="surge-mult">${(q.surge.multiplier / 100).toFixed(2).replace('.', ',')}x</span>${icon('info')}</div>` : '';
   const cats = q.categories || overview.categories.filter(c => c.active).map(c => ({ ...c, fareCents: Math.round((overview.settings.baseCents + overview.settings.perKmCents * km) * c.multiplier / 100) }));
   const st = (overview && overview.settings) || {};
   const baseCents = st.baseCents ?? 500, perKmCents = st.perKmCents ?? 200, minFareCents = st.minFareCents || 0;
   const couponCode = ($('coupon-input') ? $('coupon-input').value.trim().toUpperCase() : '');
   const coupon = couponCode && overview && overview.coupons ? overview.coupons.find(x => x.active && x.code.toUpperCase() === couponCode) : null;
   $('category-list').innerHTML = surgeNote + cats.map(c => {
-    const ico = icon(c.name === 'Moto' ? 'moto' : 'car', 'cat-svg');
+    const ico = icon('moto', 'cat-svg');
     const mult = (c.multiplier || 100) / 100;
     const basePart = Math.round(baseCents * mult);
     const kmPart = Math.round(perKmCents * km * mult);
@@ -814,20 +959,31 @@ async function showCategories() {
       ${couponCode ? `<div class="pb-row"><span>Cupom ${couponCode}${coupon ? '' : ' (confere ao pedir)'}</span><span>${discount ? '−' + BRL(discount) : '—'}</span></div>` : ''}
       <div class="pb-row total"><span>Total</span><span>${BRL(total)}</span></div></div>`;
     const arrival = new Date(Date.now() + q.durationMin * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const seats = c.name === 'Moto' ? '1 lugar' : '4 lugares';
+    const seats = c.name === 'Moto' ? '1' : c.name === 'SUV' ? '6' : '4';
+    const cheapest = Math.min(...cats.map(x => x.fareCents));
+    const badge = c.fareCents === cheapest && cats.length > 1 ? '<span class="cat-badge green">' + icon('star') + ' Excelentes ofertas</span>'
+      : c.name === 'Conforto' ? '<span class="cat-badge blue">' + icon('bolt') + ' Mais conforto</span>'
+      : c.name === 'SUV' ? '<span class="cat-badge blue">Mais espaço</span>' : '';
     return `<div class="cat-row" data-cat="${c.id}" role="button" tabindex="0" aria-label="Via ${c.name}, ${BRL(total)}" onclick="selectCategory(${c.id}, '${c.name}')">
-      <div class="cat-ico">${c.name === 'Moto' ? ico : '<span class="cat-car">' + carSvg() + '</span>'}</div>
-      <div class="cat-main"><div class="cat-name">Via ${c.name} <span class="cat-seats">${seats}</span></div>
-      <div class="cat-eta">Chegada às ${arrival} • ~${q.durationMin} min de viagem</div>
+      <div class="cat-ico">${c.name === 'Moto' ? ico : '<span class="cat-car">' + carSideSvg() + '</span>'}</div>
+      <div class="cat-main"><div class="cat-name">Via ${c.name} <span class="cat-seats">${icon('user')}${seats}</span></div>
+      <div class="cat-eta">${arrival} · ${q.durationMin} min</div>${badge}
       <div class="cat-desc">${c.description} • ${km.toFixed(1).replace('.', ',')} km${stops.length ? ' • ' + stops.length + ' parada(s)' : ''}</div>${breakdown}</div>
       <div class="cat-side"><div class="cat-price">${BRL(total)}</div></div></div>`;
   }).join('')
-    + `<div class="pay-line" role="button" tabindex="0" onclick="openRideOptions()" aria-label="Trocar pagamento ou cupom">${icon('cash')}<span>Pagamento: <b>${({ pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', wallet: 'Saldo Via' })[$('pay-method').value] || 'Pix'}</b></span><span class="mut">tocar para trocar</span></div>
-       <button id="confirm-ride-btn" class="btn black big confirm-ride" onclick="requestRide(selectedCat ? selectedCat.id : ${cats[0] ? cats[0].id : 1})">Confirmar Via ${cats[0] ? cats[0].name : ''}</button>`;
+    + `<div class="pay-line" role="button" tabindex="0" onclick="openRideOptions()" aria-label="Trocar pagamento ou cupom"><span class="pay-ico">${icon('cash')}</span><span><b>${({ pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', wallet: 'Saldo Via' })[$('pay-method').value] || 'Pix'}</b></span><span class="pay-chev" aria-hidden="true">›</span></div>
+       <div class="choose-actions"><button id="confirm-ride-btn" class="btn black big confirm-ride" onclick="requestRide(selectedCat ? selectedCat.id : ${cats[0] ? cats[0].id : 1})">Escolher Via ${cats[0] ? cats[0].name : ''}</button><button type="button" class="choose-cal-btn" onclick="openPaxSchedule()" aria-label="Agendar para depois">${icon('calendar')}</button></div>`;
   if (cats[0]) selectCategory(cats[0].id, cats[0].name);
+  __paxStage = 'choose';
+  if (to && to.label) {
+    const parts = String(to.label).split(',');
+    if ($('pax-dest-name')) $('pax-dest-name').textContent = parts[0].trim();
+    if ($('pax-dest-addr')) $('pax-dest-addr').textContent = parts.slice(1).join(',').trim() || to.label;
+  }
+  updateV14Chrome(); loadNearbyDrivers();
   $('category-picker').classList.remove('hidden');
   if ($('show-cats-btn')) $('show-cats-btn').classList.add('hidden');
-  $('category-picker').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  window.scrollTo(0, 0);
 }
 async function requestRide(categoryId) {
   if (!passenger) return toast('Entre na sua conta para pedir a corrida.');
@@ -836,7 +992,7 @@ async function requestRide(categoryId) {
       passengerId: passenger.id, categoryId, fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng,
       fromLabel: from.label, toLabel: to.label, payment: $('pay-method').value,
       couponCode: $('coupon-input').value.trim(), quoteToken: quoteInfo && quoteInfo.quoteToken, thirdPartyName: $('third-name').value.trim(), thirdPartyPhone: $('third-phone').value.trim(), stops, assistanceFlag: $('assistance-flag') ? $('assistance-flag').value : '', entranceNote: $('entrance-note') ? $('entrance-note').value.trim() : '', routeAlternative: selectedAlternative ? { id:selectedAlternative.id, label:selectedAlternative.label, distanceKm:selectedAlternative.distanceKm, durationMin:selectedAlternative.durationMin, geometry:selectedAlternative.geometry } : null, pickupSuggestion: window.__pickupSuggestion || null, safetyMode: !!($('ride-safety-mode') && $('ride-safety-mode').checked) });
-    setRideId(ride.id); followCar = true; updateFollowBtn();
+    setRideId(ride.id); followCar = true; updateFollowBtn(); __paxStage = 'live'; updateV14Chrome();
     $('pax-status').innerHTML = `<div class="card">Corrida #${ride.id} pedida — <b>${BRL(ride.fareCents)}</b>${discountCents ? ' (desconto ' + BRL(discountCents) + ')' : ''} • ${ride.distanceKm.toFixed(1)} km<br>
       ${dispatched ? 'Despachada para o motorista mais próximo: <b>' + dispatched.driverName + '</b> (' + dispatched.distanceKm + ' km de você).' : 'Nenhum motorista online no momento — aguardando.'}
       <br><button class="btn red" onclick="cancelRide()">Cancelar</button></div>`;
@@ -945,7 +1101,7 @@ function applyDriver() {
   $('drv-name').textContent = driver.name;
   if ($('drv-sub')) $('drv-sub').textContent = [driver.carModel, driver.plate, statusLabel(driver.status), driver.identityVerified ? 'identidade verificada' : null].filter(Boolean).join(' • ');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
-  $('online-btn').textContent = driver.online ? 'Você está online — ficar offline' : 'Ficar online';
+  $('online-btn').textContent = 'Ficar online';
   if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
   if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${statusLabel(driver.status)}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
   if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${vehicleLabel(driver.vehicleType)}`;
@@ -971,7 +1127,7 @@ async function loadEarnings() {
       </div>
       <div class="progress"><div style="width:${e.goalProgressPct || 0}%"></div></div>`;
     if ($('drv-today-mini')) $('drv-today-mini').textContent = BRL(e.day || 0);
-    renderDriverEarningsExtra(e); renderDriverForecast(e);
+    renderDriverEarningsExtra(e); renderDriverForecast(e); renderDriverHomeV14(e); updateV14Chrome();
     if ($('drv-goal') && e.goalCents) $('drv-goal').value = Math.round(e.goalCents / 100);
     $('drv-history').innerHTML = e.history.map(t => `<div class="card">${t.kind === 'recharge' ? '+' : t.kind === 'refund' ? 'Estorno' : t.kind === 'commission' ? 'Comissão' : '−'} ${BRL(t.amountCents)} — ${escHtml(t.label)}</div>`).join('') || '<p class="mut">Sem movimentações.</p>';
   } catch {}
@@ -988,9 +1144,12 @@ async function cancelRideDriver() {
   try { await api(`/api/rides/${rideId}/cancel`, 'POST', { reason: $('drv-cancel-reason').value.trim() || 'Motorista cancelou', by: 'driver' }); toast('Corrida cancelada.'); }
   catch (e) { toast(e.message); }
 }
-async function toggleOnline() {
+async function toggleOnline(confirmed) {
   if (!driver) return;
   const goingOnline = !driver.online;
+  // v14: Ficar online abre o mapa com o círculo COMEÇAR (confirmar o turno).
+  if (goingOnline && !confirmed) { __drvStarting = true; showDrvTab('offers'); updateV14Chrome(); return; }
+  __drvStarting = false;
   let lat, lng;
   if (goingOnline && navigator.geolocation) {
     try { const p = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 5000 })); lat = p.coords.latitude; lng = p.coords.longitude; } catch {}
@@ -999,7 +1158,7 @@ async function toggleOnline() {
     const { driver: d } = await api(`/api/drivers/${driver.id}/online`, 'POST', { online: goingOnline, lat, lng });
     driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d)); applyDriver();
     if (goingOnline) startGpsWatch(); else stopGpsWatch();
-    toast(goingOnline ? 'Você está online! GPS ao vivo ligado.' : 'Você ficou offline.');
+    toast(goingOnline ? 'Você está online! GPS ao vivo ligado.' : 'Você ficou offline.'); updateV14Chrome();
   } catch (e) { toast(e.message); }
 }
 async function recharge() {
@@ -1011,38 +1170,45 @@ async function recharge() {
 let offerCountdownTimer = null;
 function renderDriverOffers(offers) {
   const box = $('drv-offers');
-  // A oferta flutua SOBRE o mapa (bottom sheet estilo Uber Driver),
-  // nunca como card embaixo do mapa.
+  // A oferta flutua SOBRE o mapa (card preto estilo Uber Driver), nunca embaixo dele.
   box.classList.toggle('map-overlay', offers.length > 0);
-  document.body.classList.toggle('has-offer', offers.length > 0);
-  if (!offers.length) { box.innerHTML = '<p class="mut calm-empty">' + (driver && driver.online ? 'Você está online. Aguardando corridas…' : 'Fique online para receber corridas.') + '</p>'; return; }
+  __hasOffer = offers.length > 0;
+  document.body.classList.toggle('has-offer', __hasOffer);
+  if (!offers.length) {
+    box.innerHTML = '<p class="mut calm-empty">' + (driver && driver.online ? 'Você está online. Aguardando corridas…' : 'Fique online para receber corridas.') + '</p>';
+    updateV14Chrome(); return;
+  }
   box.innerHTML = offers.map(o => {
     const timeoutSec = (overview && overview.settings && overview.settings.offerTimeoutSec) || 30;
     const deadline = new Date(o.createdAt).getTime() + timeoutSec * 1000;
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     const pct = Math.max(0, Math.min(100, left / timeoutSec * 100));
-    const ring = 2 * Math.PI * 26;
+    const perKm = o.distanceKm > 0 ? BRL(Math.round(o.fareCents / o.distanceKm)) : null;
+    const ratingChip = o.passengerRating ? `<span class="offer-chip">${icon('star')} ${String(o.passengerRating).replace('.', ',')} (${o.passengerRatingsCount || 0})</span>` : '';
+    const verifiedChip = o.passengerVerified ? `<span class="offer-chip">${icon('check')} Verificado</span>` : '';
+    const bonusChip = o.incentiveBonusCents ? `<span class="offer-chip bonus">+${BRL(o.incentiveBonusCents)} de bônus</span>`
+      : (o.activeIncentives && o.activeIncentives.length ? `<span class="offer-chip bonus">${escHtml(o.activeIncentives[0].label || 'Incentivo ativo')}</span>` : '');
+    const payChip = `<span class="offer-chip">${icon('cash')} ${paymentLabel(o.payment)}</span>`;
     return `<div class="offer-card" data-deadline="${deadline}" data-timeout="${timeoutSec}">
-      <div class="offer-head">
-        <div><div class="offer-label">Nova corrida${o.categoryName ? ' • ' + o.categoryName : ''}</div>
-        <div class="offer-fare">${BRL(o.fareCents)}</div>
-        <div class="offer-pax">${o.passengerName || 'Passageiro'}${o.passengerRating ? ' • ' + o.passengerRating + ' (' + o.passengerRatingsCount + ' avaliações)' : ''}</div></div>
-        <div class="offer-ring" aria-label="${left} segundos para responder">
-          <svg viewBox="0 0 64 64"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" cx="32" cy="32" r="26" stroke-dasharray="${ring}" stroke-dashoffset="${ring * (1 - pct / 100)}"/></svg>
-          <span class="offer-count-num">${left}</span>
-        </div>
+      <div class="offer-chips-row">
+        <span class="offer-cat-chip">Via ${escHtml(o.categoryName || 'Econômico')}</span>
+        <span class="offer-exclusive-chip">Exclusivo</span>
+        <button type="button" class="offer-x" onclick="declineOffer(${o.id})" aria-label="Recusar corrida">${icon('x')}</button>
       </div>
-      <div class="offer-pickup">${icon('nav')}<span>${o.pickupMin != null ? '<b>' + o.pickupMin + ' min</b> até o passageiro' + (o.pickupKm != null ? ' • ' + String(o.pickupKm).replace('.', ',') + ' km' : '') : 'Rota até o embarque no mapa'}</span></div>
-      <div class="offer-route">
-        <div class="offer-leg"><span class="leg-dot pickup"></span><span>${o.fromLabel}</span></div>
-        <div class="offer-leg"><span class="leg-dot dest"></span><span>${o.toLabel}</span></div>
+      <div class="offer-fare">${BRL(o.fareCents)}</div>
+      ${perKm ? `<div class="offer-perkm">Est. de ${perKm}/km</div>` : ''}
+      <div class="offer-chips">${ratingChip}${verifiedChip}${bonusChip}${payChip}</div>
+      <div class="offer-divider"></div>
+      <div class="offer-timeline">
+        <div class="offer-leg"><span class="leg-dot pickup"></span><span class="offer-leg-text"><b>${o.pickupMin != null ? o.pickupMin + ' min' : 'Embarque'}${o.pickupKm != null ? ' (' + String(o.pickupKm).replace('.', ',') + ' km)' : ''}</b><small>${escHtml(o.fromLabel || '')}</small></span></div>
+        <div class="offer-leg"><span class="leg-dot dest"></span><span class="offer-leg-text"><b>${o.durationMin} minutos (${String(o.distanceKm).replace('.', ',')} km)</b><small>${escHtml(o.toLabel || '')}</small></span></div>
       </div>
-      <div class="offer-meta">${o.distanceKm.toFixed(1).replace('.', ',')} km • ~${o.durationMin} min • ${paymentLabel(o.payment)}${o.assistanceFlag ? ' • ' + o.assistanceFlag : ''}${o.safetyMode ? ' • <b>Modo seguro</b>' : ''}</div>
-      ${o.safetyNote ? '<div class="offer-safety-note"><b>Nota preventiva de segurança:</b> ' + escHtml(o.safetyNote) + '</div>' : (o.safetyMode ? '<div class="offer-safety-note"><b>Modo seguro:</b> confirme o código de embarque, mantenha a viagem no app e dirija com atenção redobrada.</div>' : '')}
-      <div class="offer-actions">
-        <button class="btn offer-decline" onclick="declineOffer(${o.id})">Recusar</button>
-        <button class="btn green offer-accept" onclick="acceptOffer(${o.id})">Aceitar</button>
-      </div>
+      <div class="offer-meta">${escHtml(o.passengerName || 'Passageiro')}${o.assistanceFlag ? ' • ' + escHtml(o.assistanceFlag) : ''}${o.safetyMode ? ' • <b>Modo seguro</b>' : ''}${o.entranceNote ? ' • Entrada: ' + escHtml(o.entranceNote) : ''}</div>
+      ${o.safetyNote ? '<div class="offer-safety-note"><b>Nota preventiva de segurança:</b> ' + escHtml(o.safetyNote) + '</div>' : ''}
+      <button type="button" class="btn offer-accept" onclick="acceptOffer(${o.id})" aria-label="Aceitar corrida de ${BRL(o.fareCents)}">
+        <span class="offer-ring offer-countdown-fill" style="width:${pct}%"></span>
+        <span class="offer-accept-label">Aceitar</span><span class="offer-count-num">${left}</span>
+      </button>
       <details class="offer-more"><summary>Mais opções</summary>
         <div class="offer-more-body">
           ${o.riskLevel === 'alto' ? '<p class="mut">Risco alto — confira o código de embarque.</p>' : ''}
@@ -1051,22 +1217,25 @@ function renderDriverOffers(offers) {
             <input id="counter-${o.id}" type="number" inputmode="decimal" placeholder="Contraproposta R$">
             <button class="btn ghost" onclick="counterOffer(${o.rideId},${o.id})">Contrapropor</button>
           </div>
+          <button type="button" class="btn offer-decline" onclick="declineOffer(${o.id})">Recusar corrida</button>
         </div>
       </details></div>`;
   }).join('');
-  // Contagem viva de 1 em 1 segundo (anel + número), sem esperar o polling.
+  // Contagem viva: o preenchimento do botão Aceitar drena da direita p/ esquerda.
   if (offerCountdownTimer) clearInterval(offerCountdownTimer);
   offerCountdownTimer = setInterval(() => {
     document.querySelectorAll('.offer-card[data-deadline]').forEach(card => {
       const timeoutSec = +card.dataset.timeout || 30;
-      const left = Math.max(0, Math.ceil((+card.dataset.deadline - Date.now()) / 1000));
+      const leftMs = Math.max(0, +card.dataset.deadline - Date.now());
+      const left = Math.ceil(leftMs / 1000);
       const num = card.querySelector('.offer-count-num');
-      const fg = card.querySelector('.ring-fg');
+      const fill = card.querySelector('.offer-countdown-fill');
       if (num) num.textContent = left;
-      if (fg) { const ring = 2 * Math.PI * 26; fg.style.strokeDashoffset = ring * (1 - Math.max(0, left / timeoutSec)); }
+      if (fill) fill.style.width = Math.max(0, Math.min(100, leftMs / (timeoutSec * 1000) * 100)) + '%';
       card.classList.toggle('offer-urgent', left <= 8);
     });
-  }, 500);
+  }, 250);
+  updateV14Chrome();
 }
 async function declineOffer(offerId) {
   try {
@@ -1202,7 +1371,7 @@ async function importCSV() {
 function ensureAdminMapLayers() {
   try {
     if (!adminMap.getSource('via-heat')) adminMap.addSource('via-heat', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!adminMap.getLayer('via-heat')) adminMap.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': 22, 'circle-color': '#f97316', 'circle-opacity': 0.35, 'circle-blur': 0.4 } });
+    if (!adminMap.getLayer('via-heat')) adminMap.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': 22, 'circle-color': '#ec4899', 'circle-opacity': 0.35, 'circle-blur': 0.4 } });
     addBuildings3D(adminMap, false);
   } catch {}
 }
@@ -1269,7 +1438,7 @@ async function poll() {
         $('drv-active').classList.add('map-overlay', 'active-overlay', 'ride-sheet');
         // v9: ao aceitar, recolhe sozinho — mapa livre, só barra compacta.
         if (isNewActive) setRideSheetExpanded('driver', false);
-        document.body.classList.add('has-active-ride');
+        __hasActiveRide = true; document.body.classList.add('has-active-ride'); updateV14Chrome();
         updateDriverCompact(active);
         $('drv-ride-status').outerHTML = statusPill(active.status).replace('class="pill','id="drv-ride-status" class="pill');
         $('drv-ride-info').innerHTML = `#${active.id} — ${BRL(active.fareCents)} • ${active.distanceKm.toFixed(1)} km<br>${escHtml(active.fromLabel)} → ${escHtml(active.toLabel)}${active.thirdPartyName ? '<br>Passageiro real: ' + escHtml(active.thirdPartyName) + ' • ' + (active.thirdPartyPhone || '') : ''}${active.assistanceFlag ? '<br><b>Ajuda especial:</b> ' + escHtml(active.assistanceFlag) : ''}${active.entranceNote ? '<br><b>Entrada:</b> ' + escHtml(active.entranceNote) : ''}`;
@@ -1285,7 +1454,7 @@ async function poll() {
         window.__drvActiveRideId = null; window.__drvActiveStatus = null;
         $('drv-active').classList.add('hidden');
         $('drv-active').classList.remove('map-overlay', 'active-overlay');
-        document.body.classList.remove('has-active-ride');
+        __hasActiveRide = false; document.body.classList.remove('has-active-ride'); updateV14Chrome();
         hideNavBanner();
         if (routeState.legKind === 'pickup') clearRouteData();
       }
@@ -1317,11 +1486,11 @@ function carSvg() {
   return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Carro" role="img">'
     + '<defs>'
     + '<linearGradient id="' + u + 'body" x1="0" y1="0" x2="1" y2="0">'
-    + '<stop offset="0" stop-color="#20262e"/><stop offset=".22" stop-color="#4b5563"/>'
-    + '<stop offset=".5" stop-color="#151a20"/><stop offset=".78" stop-color="#525d6a"/>'
-    + '<stop offset="1" stop-color="#1b2129"/></linearGradient>'
+    + '<stop offset="0" stop-color="#c9ced6"/><stop offset=".22" stop-color="#ffffff"/>'
+    + '<stop offset=".5" stop-color="#eef1f5"/><stop offset=".78" stop-color="#ffffff"/>'
+    + '<stop offset="1" stop-color="#c3c9d2"/></linearGradient>'
     + '<linearGradient id="' + u + 'glass" x1="0" y1="0" x2="1" y2="1">'
-    + '<stop offset="0" stop-color="#2c3e50"/><stop offset=".45" stop-color="#0d141c"/>'
+    + '<stop offset="0" stop-color="#4b5563"/><stop offset=".45" stop-color="#0d141c"/>'
     + '<stop offset="1" stop-color="#22384c"/></linearGradient>'
     + '<linearGradient id="' + u + 'cone" x1="0" y1="0" x2="0" y2="1">'
     + '<stop offset="0" stop-color="#fef9c3" stop-opacity=".55"/><stop offset="1" stop-color="#fef9c3" stop-opacity="0"/></linearGradient>'
@@ -1338,7 +1507,7 @@ function carSvg() {
         + '<rect x="' + (x+1.7) + '" y="' + (y+2.6) + '" width="2" height="5.3" rx="1" fill="#9aa5b1"/></g>').join('')
     + '</g>'
     // retrovisores integrados
-    + '<g class="car-mirrors" fill="#232a33"><path d="M17.5 23.5 L12.8 25.2 Q12 26.8 13.6 27.4 L18 27 Z"/>'
+    + '<g class="car-mirrors" fill="#d7dce3"><path d="M17.5 23.5 L12.8 25.2 Q12 26.8 13.6 27.4 L18 27 Z"/>'
     + '<path d="M46.5 23.5 L51.2 25.2 Q52 26.8 50.4 27.4 L46 27 Z"/></g>'
     // carroceria aerodinâmica: capô longo afunilado, ombros largos, traseira curta
     + '<path class="car-body" d="M32 3.8 C37.5 3.8 41.6 6.6 43.6 11.8 C45.2 16 45.8 20.5 46.2 26 L46.6 44.5 C46.7 52.5 43.4 57.8 37.5 58.8 L26.5 58.8 C20.6 57.8 17.3 52.5 17.4 44.5 L17.8 26 C18.2 20.5 18.8 16 20.4 11.8 C22.4 6.6 26.5 3.8 32 3.8 Z" fill="url(#' + u + 'body)"/>'
@@ -1363,6 +1532,52 @@ function carSvg() {
     + '<rect x="21" y="54.6" width="22" height="1" rx=".5" fill="#fecaca" opacity=".8"/>'
     + '</svg>';
 }
+// Carro branco visto de lado (linhas de categoria, desenho próprio limpo).
+function carSideSvg() {
+  return '<svg viewBox="0 0 96 48" width="100%" height="100%" aria-label="Carro" role="img">'
+    + '<ellipse cx="48" cy="42" rx="40" ry="3.4" fill="#000" opacity=".14"/>'
+    + '<path d="M8 34 C9 27 15 24.5 24 23 L33 13.5 C35.5 10.8 39 9.5 44 9.5 L58 9.5 C63 9.5 66.5 11.5 70 15 L76 21 C84 22.5 89 26 89.5 31 L89.5 34 C89.5 36.5 87.8 37.5 85 37.5 L79 37.5 A9.5 9.5 0 0 0 60 37.5 L36 37.5 A9.5 9.5 0 0 0 17 37.5 L11.5 37.5 C9 37.5 7.7 36.2 8 34 Z" fill="#ffffff" stroke="#d4d9e0" stroke-width="1.4"/>'
+    + '<path d="M36 21.5 L42.5 13.5 C44 11.8 46 11 49 11 L50 11 L50 21.5 Z" fill="#1f2937"/>'
+    + '<path d="M53 11 L58.5 11 C62 11 64.8 12.6 67.8 15.8 L72.5 21.5 L53 21.5 Z" fill="#1f2937"/>'
+    + '<path d="M10 29.5 L88 29.5" stroke="#e3e7ec" stroke-width="1.6"/>'
+    + '<rect x="84" y="26.5" width="5" height="2.6" rx="1.3" fill="#fde68a"/>'
+    + '<rect x="8.6" y="26.8" width="4" height="2.6" rx="1.3" fill="#fca5a5"/>'
+    + '<g><circle cx="26.5" cy="37.5" r="7.6" fill="#151a20"/><circle cx="26.5" cy="37.5" r="3.6" fill="#e5e7eb"/><circle cx="26.5" cy="37.5" r="1.4" fill="#9aa5b1"/></g>'
+    + '<g><circle cx="69.5" cy="37.5" r="7.6" fill="#151a20"/><circle cx="69.5" cy="37.5" r="3.6" fill="#e5e7eb"/><circle cx="69.5" cy="37.5" r="1.4" fill="#9aa5b1"/></g>'
+    + '</svg>';
+}
+// Puck de navegação da própria posição (prints): anel branco, centro preto, seta branca.
+function navPuckSvg() {
+  return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Sua posição" role="img">'
+    + '<circle cx="32" cy="32" r="27" fill="#000" opacity=".28"/>'
+    + '<circle cx="32" cy="30" r="25" fill="#ffffff"/>'
+    + '<circle cx="32" cy="30" r="19.5" fill="#111111"/>'
+    + '<path d="M32 16.5 L41.5 40 L32 35.2 L22.5 40 Z" fill="#ffffff"/>'
+    + '</svg>';
+}
+function makePuckEl(heading, size) {
+  const px = size || 54;
+  const el = document.createElement('div');
+  el.className = 'nav-puck';
+  el.style.width = px + 'px'; el.style.height = px + 'px';
+  el.innerHTML = '<div class="car-live-inner nav-puck-inner">' + navPuckSvg() + '</div>';
+  const inner = el.querySelector('.car-live-inner');
+  if (inner) inner.style.transform = 'rotate(' + (heading || 0) + 'deg)';
+  return el;
+}
+let ownPuckAnim = null;
+function ensureOwnPuck(lat, lng, heading) {
+  if (!map) return null;
+  if (!ownPuckAnim) {
+    if (mapEngine === 'maplibre') {
+      ownPuckAnim = { marker: new maplibregl.Marker({ element: makePuckEl(heading || 0, 54), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+    } else if (mapEngine === 'leaflet' && window.L) {
+      ownPuckAnim = { marker: L.marker([lat, lng], { icon: L.divIcon({ className: 'car-live-leaflet', html: '<div class="nav-puck" style="width:54px;height:54px"><div class="car-live-inner" style="transform:rotate(' + (heading || 0) + 'deg)">' + navPuckSvg() + '</div></div>', iconSize: [54, 54], iconAnchor: [27, 27] }), interactive: false }).addTo(map), cur: null, raf: null };
+    } else return null;
+  }
+  return ownPuckAnim;
+}
+function hideOwnPuck() { if (ownPuckAnim) { if (ownPuckAnim.raf) cancelAnimationFrame(ownPuckAnim.raf); ownPuckAnim.marker.remove(); ownPuckAnim = null; } }
 function makeCarEl(heading, size, opts) {
   const px = size || 50;
   const el = document.createElement('div');
@@ -1452,7 +1667,9 @@ async function toggleHeatmap() {
     map.getSource('via-heat').setData({ type: 'FeatureCollection', features: h.points.map(pt => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [pt.lng, pt.lat] }, properties: { weight: pt.weight || 1 } })) });
     (window.__surgeMarkers || []).forEach(m => m.remove()); window.__surgeMarkers = [];
     (h.zones || []).filter(z => z.multiplier > 100).forEach(z => {
-      const el = document.createElement('div'); el.className = 'surge-label'; el.textContent = z.label;
+      const el = document.createElement('div'); el.className = 'surge-label surge-bubble-marker';
+      el.textContent = '+' + BRL(Math.round((z.multiplier - 100) / 100 * 1500));
+      el.title = 'Dinâmico ' + z.label + ' nesta zona (estimativa sobre a corrida média)';
       window.__surgeMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([z.lng, z.lat]).addTo(map));
     });
     const hot = (h.zones || []).filter(z => z.multiplier > 100);
@@ -1478,7 +1695,9 @@ function renderLive(live) {
   const d = live.driver;
   drawLiveRoutes(live); // linha tracejada + rota da viagem, mesmo sem GPS do carro
   if (d && d.lat != null) {
-    const holder = ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
+    const holder = role === 'driver'
+      ? ensureOwnPuck(d.lat, d.lng, live.heading || d.heading || 0)
+      : ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
     if (holder) animateHolderTo(holder, d.lat, d.lng, live.heading || d.heading || 0);
     if (['enroute', 'arriving', 'arrived', 'in_progress'].includes(live.ride.state)) followCamera(d.lat, d.lng, live.heading);
   }
@@ -1541,7 +1760,7 @@ function startGpsWatch() {
     const speedKmh = pos.coords.speed != null && !isNaN(pos.coords.speed) ? +(pos.coords.speed * 3.6).toFixed(1) : null;
     myPos = { lat, lng, heading: heading || 0 };
     if (role === 'driver') {
-      const holder = ensureCarMarker(lat, lng, heading || 0);
+      const holder = ensureOwnPuck(lat, lng, heading || 0);
       if (holder) animateHolderTo(holder, lat, lng, heading || 0);
       if (rideId) followCamera(lat, lng, heading);
     }
@@ -1650,7 +1869,7 @@ function syncAppShell() {
   $('drv-bottomnav').classList.toggle('hidden', appMode !== 'driver' || authNeeded);
   // Mapa: passageiro/motorista só no Início; admin usa o mapa da frota; auth sem mapa
   const showMap = !authNeeded && (
-    (appMode === 'passenger' && paxTab === 'ride') ||
+    (appMode === 'passenger' && paxTab === 'ride' && (__paxStage === 'choose' || __paxStage === 'live')) ||
     (appMode === 'driver' && drvTab === 'offers'));
   $('map-wrap').classList.toggle('hidden', !showMap);
   setMapStyleForRole(appMode);
@@ -1661,6 +1880,7 @@ function syncAppShell() {
   else if (appMode === 'driver') connectSSE('driver', driver.id);
   else if (appMode === 'admin') connectSSE('admin', 'admin');
   updateNotifStatus();
+  updateV14Chrome();
 }
 function logoutPassenger() {
   passenger = null;
@@ -1693,6 +1913,7 @@ function showDrvTab(tab) {
   document.querySelectorAll('[data-dpane]').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-dpane') !== tab));
   document.querySelectorAll('#drv-bottomnav [data-dtab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-dtab') === tab));
   if (tab === 'earnings') loadEarnings();
+  if (tab === 'discover') { renderDiscover(lastEarnings); if (!lastEarnings) loadEarnings(); }
   if (tab === 'support') { loadDrvNotif(); loadDrvSupport(); renderDriverPromos(); }
   syncAppShell();
   window.scrollTo(0, 0);
@@ -1756,7 +1977,9 @@ async function loadRecents() {
       const lat = x.lat ?? x.toLat, lng = x.lng ?? x.toLng;
       const click = (lat != null && lng != null)
         ? `onclick="useFavorite(${lat},${lng},'${String(label).replace(/'/g, '')}')"` : '';
-      return `<button class="recent-row" ${click}><span class="recent-ico">" + icon('clock') + "</span><span class="grow">${label}</span><span aria-hidden="true">→</span></button>`;
+      const parts = String(label).split(',');
+      const name = parts[0].trim(), addr = parts.slice(1).join(',').trim() || label;
+      return `<button class="recent-row" ${click}><span class="recent-thumb"><span class="recent-clock">${icon('clock')}</span></span><span class="recent-text"><b>${escHtml(name)}</b><small>${escHtml(addr)}</small></span><span class="recent-chev" aria-hidden="true">›</span></button>`;
     }).join('') || '';
   } catch {}
 }
