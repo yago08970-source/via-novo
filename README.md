@@ -660,3 +660,39 @@ headless 390×844, GPS simulado ao longo da rota) com screenshots em
 
 Assets `v18`, service worker `via-v17`, versão `17.0.0`, teste
 `test-v17.mjs`.
+
+## v18 — carro preto teto branco + toque de chamada em loop
+- Passageiro: marcador top-down realista PRETO brilhante com teto BRANCO (correção do usuário sobre o print Uber), vidros escuros com reflexo, sombra suave, 54px ao vivo/40px próximos, sem faixa/cone/halo; rota preta grossa (7) com casing branco (11) no mapa claro.
+- Procurando: sheet "Localizando o motorista parceiro", barra de progresso azul animada, card Detalhes de Via {categoria} + "Espere no local de partida no endereço {origem}", selo de pagamento verde, cancelar acessível.
+- Motorista: toque de chamada próprio (WebAudio gerado, melodia mi-sol-mi-dó) tocando SEGUIDO em loop de 1,6s enquanto a oferta estiver na tela, com vibração repetida; para ao aceitar/recusar/expirar/cancelar/offline; desbloqueio no ficar online/COMEÇAR; config liga/desliga + volume (padrão ligado, 80).
+- QA: qa-v18/01-carro-preto-teto-branco.png (render SVG; Chrome headless bloqueado pela política WebGL do Hatch), log de toque start/stop simulado no test-v18. 666 testes PASS. Assets v19, SW via-v18, health 18.0.0.
+
+## v19 — catálogo de veículos populares + tela Veículos (sobre a v18 local)
+- Catálogo embutido (`GET /api/vehicles/catalog`): **22 marcas, 118 modelos**
+  populares no Brasil (VW, Fiat, Chevrolet, Hyundai, Toyota, Honda, Renault,
+  Nissan, Jeep, Ford, Peugeot, Citroën, Mitsubishi, Kia, Caoa Chery, BYD,
+  GWM, Suzuki, Subaru, BMW, Mercedes-Benz, Audi), cada um com carroceria
+  (hatch/sedan/SUV/picape/van), lugares, categoria sugerida e anos
+  aproximados clampados em **2012–2026**; 14 cores com hex.
+- "Foto": ilustração própria SVG 3/4 por carroceria pintada na **cor real**
+  do carro (sem foto de fabricante), fundo escuro no motorista e claro no
+  passageiro. Amostras em `qa-v19/` (não vão no push).
+- Cadastro/edição: seletor **Marca → Modelo → Ano** (filtrado pelo modelo)
+  **→ Cor → Placa**, com prévia da ilustração; salva
+  `vehicleBrand/Model/Year/Color` + tabela `driver_vehicles` (migração
+  aditiva; cadastro antigo `carModel` texto continua e ganha veículo via
+  backfill que reconhece modelo/cor, ex.: "HB20 branco" → Hyundai HB20).
+- Tela **Veículos** (Conta → Veículos) padrão print: voltar, título, botão
+  **Adicionar**, ilustração grande na cor, "ANO Marca Modelo", placa,
+  "Viagens + Entrega", **Gerenciar veículos**, card de oportunidades e
+  "Mais formas de ganhar". Adicionar segundo veículo e trocar o ativo
+  (endpoints `GET/POST /api/drivers/:id/vehicles`,
+  `POST .../vehicles/:id` editar, `POST .../vehicles/:id/activate`).
+- Passageiro: cartão do motorista com ilustração na cor +
+  "Marca Modelo Ano · cor" + placa em selo (corrida ativa e avaliação;
+  `/live` manda `driver.vehicle`). Admin lista veículo completo e busca
+  por marca/modelo/ano/cor.
+- **734 testes PASS, 0 FAIL** (666 antigos + 68 em `test-v19.mjs`), cada
+  suíte com servidor/banco frescos (v12 mock chuva, v15 mock geocode);
+  persistência conferida com restart. Assets `v20`, SW `via-v19`,
+  health `19.0.0`. Publicação junta v18+v19 com aprovação do Yago.

@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS vehicle_costs (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='17.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='19.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -308,6 +308,149 @@ function discountFor(coupon, fareCents) {
 const now = () => new Date().toISOString();
 const toInt = (v, d = 0) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
 const BRL = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// ---- v19: catálogo de veículos populares (Brasil, 2012–2026) ----
+// [modelo, carroceria, lugares, categoria sugerida, anoInicial, anoFinal]
+const VEHICLE_CATALOG_RAW = [
+  ['Volkswagen', [['Gol','hatch',5,'Econômico',2012,2023],['Voyage','sedan',5,'Econômico',2012,2023],['Fox','hatch',5,'Econômico',2012,2022],['Up!','hatch',5,'Econômico',2014,2021],['Polo','hatch',5,'Econômico',2012,2026],['Virtus','sedan',5,'Conforto',2018,2026],['Nivus','suv',5,'SUV',2020,2026],['T-Cross','suv',5,'SUV',2019,2026],['Taos','suv',5,'SUV',2021,2026],['Saveiro','picape',5,'Econômico',2012,2026],['Amarok','picape',5,'SUV',2012,2026]]],
+  ['Fiat', [['Uno','hatch',5,'Econômico',2012,2021],['Palio','hatch',5,'Econômico',2012,2017],['Siena / Grand Siena','sedan',5,'Econômico',2012,2021],['Mobi','hatch',5,'Econômico',2016,2026],['Argo','hatch',5,'Econômico',2017,2026],['Cronos','sedan',5,'Econômico',2018,2026],['Pulse','suv',5,'SUV',2021,2026],['Fastback','suv',5,'SUV',2022,2026],['Strada','picape',5,'Econômico',2012,2026],['Toro','picape',5,'SUV',2016,2026],['Doblò','van',7,'SUV',2012,2021],['Fiorino','van',2,'Entrega',2012,2026]]],
+  ['Chevrolet', [['Celta','hatch',5,'Econômico',2012,2016],['Classic','sedan',5,'Econômico',2012,2016],['Prisma','sedan',5,'Econômico',2013,2019],['Onix','hatch',5,'Econômico',2012,2026],['Onix Plus','sedan',5,'Econômico',2019,2026],['Cobalt','sedan',5,'Conforto',2012,2020],['Spin','van',7,'SUV',2012,2026],['Tracker','suv',5,'SUV',2013,2026],['Montana','picape',5,'Econômico',2012,2026],['S10','picape',5,'SUV',2012,2026],['Cruze','sedan',5,'Conforto',2012,2023],['Agile','hatch',5,'Econômico',2012,2014]]],
+  ['Hyundai', [['HB20','hatch',5,'Econômico',2012,2026],['HB20S','sedan',5,'Econômico',2013,2026],['HB20X','hatch',5,'Econômico',2013,2022],['Creta','suv',5,'SUV',2017,2026],['Tucson','suv',5,'SUV',2012,2026]]],
+  ['Toyota', [['Etios','hatch',5,'Econômico',2012,2021],['Yaris','hatch',5,'Econômico',2018,2026],['Corolla','sedan',5,'Conforto',2012,2026],['Corolla Cross','suv',5,'SUV',2021,2026],['Hilux','picape',5,'SUV',2012,2026],['SW4','suv',7,'SUV',2012,2026],['RAV4','suv',5,'SUV',2012,2026]]],
+  ['Honda', [['Fit','hatch',5,'Econômico',2012,2021],['City','sedan',5,'Conforto',2012,2026],['Civic','sedan',5,'Conforto',2012,2026],['WR-V','suv',5,'SUV',2017,2022],['HR-V','suv',5,'SUV',2015,2026],['CR-V','suv',5,'SUV',2012,2026]]],
+  ['Renault', [['Kwid','hatch',5,'Econômico',2017,2026],['Sandero','hatch',5,'Econômico',2012,2025],['Logan','sedan',5,'Econômico',2012,2025],['Duster','suv',5,'SUV',2012,2026],['Captur','suv',5,'SUV',2017,2024],['Oroch','picape',5,'SUV',2015,2026],['Kardian','suv',5,'SUV',2024,2026],['Master','van',7,'Entrega',2012,2026]]],
+  ['Nissan', [['March','hatch',5,'Econômico',2012,2020],['Versa','sedan',5,'Conforto',2012,2026],['Kicks','suv',5,'SUV',2016,2026],['Sentra','sedan',5,'Conforto',2012,2026],['Frontier','picape',5,'SUV',2012,2026]]],
+  ['Jeep', [['Renegade','suv',5,'SUV',2015,2026],['Compass','suv',5,'SUV',2016,2026],['Commander','suv',7,'SUV',2021,2026],['Gladiator','picape',5,'SUV',2020,2026]]],
+  ['Ford', [['Ka','hatch',5,'Econômico',2012,2021],['Ka Sedan','sedan',5,'Econômico',2015,2021],['Fiesta','hatch',5,'Econômico',2012,2019],['EcoSport','suv',5,'SUV',2012,2021],['Focus','hatch',5,'Conforto',2012,2019],['Ranger','picape',5,'SUV',2012,2026],['Territory','suv',5,'SUV',2020,2026]]],
+  ['Peugeot', [['208','hatch',5,'Econômico',2013,2026],['2008','suv',5,'SUV',2015,2026],['308','hatch',5,'Conforto',2012,2019],['3008','suv',5,'SUV',2012,2025],['Partner','van',2,'Entrega',2012,2026]]],
+  ['Citroën', [['C3','hatch',5,'Econômico',2012,2026],['C4 Cactus','suv',5,'SUV',2018,2024],['Aircross','suv',5,'SUV',2012,2021],['Berlingo','van',2,'Entrega',2012,2026],['Jumpy','van',3,'Entrega',2017,2026]]],
+  ['Mitsubishi', [['L200 Triton','picape',5,'SUV',2012,2026],['ASX','suv',5,'SUV',2012,2022],['Eclipse Cross','suv',5,'SUV',2019,2026],['Outlander','suv',7,'SUV',2012,2026],['Pajero','suv',7,'SUV',2012,2021]]],
+  ['Kia', [['Picanto','hatch',5,'Econômico',2012,2017],['Rio','hatch',5,'Econômico',2019,2022],['Cerato','sedan',5,'Conforto',2012,2022],['Seltos','suv',5,'SUV',2020,2026],['Sportage','suv',5,'SUV',2012,2026]]],
+  ['Caoa Chery', [['Tiggo 5X','suv',5,'SUV',2018,2026],['Tiggo 7','suv',5,'SUV',2019,2026],['Tiggo 8','suv',7,'SUV',2020,2026],['Arrizo 6','sedan',5,'Conforto',2019,2023]]],
+  ['BYD', [['Dolphin Mini','hatch',4,'Econômico',2024,2026],['Dolphin','hatch',5,'Conforto',2023,2026],['Yuan Plus','suv',5,'SUV',2022,2026],['Song Plus','suv',5,'SUV',2023,2026],['Seal','sedan',5,'Conforto',2023,2026],['Shark','picape',5,'SUV',2024,2026]]],
+  ['GWM', [['Haval H6','suv',5,'SUV',2023,2026],['Haval Jolion','suv',5,'SUV',2025,2026],['Ora 03','hatch',5,'Conforto',2023,2026]]],
+  ['Suzuki', [['Jimny','suv',4,'SUV',2012,2026]]],
+  ['Subaru', [['Forester','suv',5,'SUV',2012,2026]]],
+  ['BMW', [['Série 1','hatch',5,'Conforto',2012,2026],['Série 3','sedan',5,'Conforto',2012,2026]]],
+  ['Mercedes-Benz', [['Classe A','hatch',5,'Conforto',2012,2026],['Classe C','sedan',5,'Conforto',2012,2026]]],
+  ['Audi', [['A3','sedan',5,'Conforto',2012,2026],['Q3','suv',5,'SUV',2012,2026]]],
+];
+const VEHICLE_COLORS = [
+  ['Branco','#f4f6f8'],['Preto','#15181d'],['Prata','#c8ccd2'],['Cinza','#777d87'],
+  ['Vermelho','#b91c1c'],['Azul','#1d4ed8'],['Verde','#15803d'],['Amarelo','#eab308'],
+  ['Laranja','#ea580c'],['Marrom','#795548'],['Bege','#d6c7a8'],['Vinho','#7f1d2d'],
+  ['Dourado','#c9a227'],['Roxo','#6d28d9'],
+];
+const VEHICLE_CATALOG = VEHICLE_CATALOG_RAW.map(([brand, models]) => ({
+  brand,
+  models: models.map(([model, bodyType, seats, category, yearStart, yearEnd]) => ({
+    brand, model, bodyType, seats, category,
+    yearStart: Math.max(2012, yearStart), yearEnd: Math.min(2026, yearEnd),
+  })),
+}));
+function catalogModel(brand, model) {
+  const b = VEHICLE_CATALOG.find(x => x.brand.toLowerCase() === String(brand || '').trim().toLowerCase());
+  if (!b) return null;
+  return b.models.find(m => m.model.toLowerCase() === String(model || '').trim().toLowerCase()) || null;
+}
+function vehicleColorHex(color) {
+  const c = VEHICLE_COLORS.find(([name]) => name.toLowerCase() === String(color || '').trim().toLowerCase());
+  return c ? c[1] : '#c8ccd2';
+}
+function normalizeVehicleInput(b, fallback) {
+  const brand = String(b.vehicleBrand || b.brand || (fallback && fallback.brand) || '').trim();
+  const model = String(b.vehicleModel || b.model || (fallback && fallback.model) || '').trim();
+  if (!brand && !model) return { legacy: true };
+  const entry = catalogModel(brand, model);
+  if (!entry) return { error: 'Marca/modelo fora do catálogo Via. Escolha na lista.' };
+  const year = Number(b.vehicleYear || b.year || (fallback && fallback.year));
+  if (!Number.isInteger(year) || year < entry.yearStart || year > entry.yearEnd) {
+    return { error: `Ano do ${entry.brand} ${entry.model} deve ser entre ${entry.yearStart} e ${entry.yearEnd}.` };
+  }
+  const colorRaw = String(b.vehicleColor || b.color || (fallback && fallback.color) || 'Prata').trim();
+  const colorEntry = VEHICLE_COLORS.find(([name]) => name.toLowerCase() === colorRaw.toLowerCase());
+  if (!colorEntry) return { error: 'Escolha uma cor da lista.' };
+  const plate = String(b.plate || (fallback && fallback.plate) || '').trim().toUpperCase().slice(0, 10);
+  if (!plate) return { error: 'Informe a placa.' };
+  return { vehicle: { brand: entry.brand, model: entry.model, year, color: colorEntry[0], colorHex: colorEntry[1],
+    plate, bodyType: entry.bodyType, seats: entry.seats, category: entry.category,
+    services: entry.bodyType === 'van' && entry.seats <= 3 ? 'Entrega' : 'Viagens + Entrega' } };
+}
+addCol('drivers', 'vehicleBrand TEXT'); addCol('drivers', 'vehicleModel TEXT');
+addCol('drivers', 'vehicleYear INTEGER'); addCol('drivers', 'vehicleColor TEXT');
+addCol('drivers', 'vehicleBodyType TEXT'); addCol('drivers', 'vehicleSeats INTEGER');
+addCol('drivers', 'vehicleCategory TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS driver_vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, driverId INTEGER NOT NULL,
+  brand TEXT, model TEXT, year INTEGER, color TEXT, colorHex TEXT, plate TEXT NOT NULL,
+  bodyType TEXT, seats INTEGER, category TEXT, services TEXT,
+  active INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL
+);`);
+function vehicleRowOut(v) {
+  if (!v) return null;
+  return { id: v.id || null, brand: v.brand || '', model: v.model || '', year: v.year || null,
+    color: v.color || '', colorHex: v.colorHex || vehicleColorHex(v.color), plate: v.plate || '',
+    bodyType: v.bodyType || 'hatch', seats: v.seats || 5, category: v.category || 'Econômico',
+    services: v.services || 'Viagens + Entrega', active: !!v.active,
+    label: [v.year, v.brand, v.model].filter(Boolean).join(' ') || v.model || 'Veículo' };
+}
+function driverVehicles(driverId) {
+  return db.prepare('SELECT * FROM driver_vehicles WHERE driverId=? ORDER BY active DESC, id').all(driverId).map(vehicleRowOut);
+}
+function activeVehicleFor(d) {
+  if (!d) return null;
+  const row = db.prepare('SELECT * FROM driver_vehicles WHERE driverId=? ORDER BY active DESC, id LIMIT 1').get(d.id);
+  if (row) return vehicleRowOut(row);
+  return vehicleRowOut({ brand: d.vehicleBrand || '', model: d.vehicleModel || d.carModel || '', year: d.vehicleYear,
+    color: d.vehicleColor || '', plate: d.plate || '', bodyType: d.vehicleBodyType || 'hatch',
+    seats: d.vehicleSeats || 5, category: d.vehicleCategory || 'Econômico', active: 1 });
+}
+function syncDriverVehicleColumns(driverId, v) {
+  db.prepare('UPDATE drivers SET carModel=?, plate=?, vehicleBrand=?, vehicleModel=?, vehicleYear=?, vehicleColor=?, vehicleBodyType=?, vehicleSeats=?, vehicleCategory=? WHERE id=?')
+    .run([v.brand, v.model].filter(Boolean).join(' ') || v.model, v.plate, v.brand || null, v.model || null,
+      v.year || null, v.color || null, v.bodyType || null, v.seats || null, v.category || null, driverId);
+}
+function saveDriverVehicle(driverId, v, activate = true) {
+  if (activate) db.prepare('UPDATE driver_vehicles SET active=0 WHERE driverId=?').run(driverId);
+  const r = db.prepare(`INSERT INTO driver_vehicles (driverId,brand,model,year,color,colorHex,plate,bodyType,seats,category,services,active,createdAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(driverId, v.brand || null, v.model || null, v.year || null, v.color || null, v.colorHex || vehicleColorHex(v.color),
+      v.plate, v.bodyType || 'hatch', v.seats || 5, v.category || 'Econômico', v.services || 'Viagens + Entrega',
+      activate ? 1 : 0, now());
+  if (activate) syncDriverVehicleColumns(driverId, v);
+  return vehicleRowOut(db.prepare('SELECT * FROM driver_vehicles WHERE id=?').get(Number(r.lastInsertRowid)));
+}
+function legacyVehicleFromText(text, plate) {
+  const t = String(text || '').trim();
+  let found = null;
+  for (const b of VEHICLE_CATALOG) for (const m of b.models) {
+    if (t.toLowerCase().includes(m.model.toLowerCase()) && (!found || m.model.length > found.model.length)) found = m;
+  }
+  const colorEntry = VEHICLE_COLORS.find(([name]) => t.toLowerCase().includes(name.toLowerCase()));
+  if (found) return { brand: found.brand, model: found.model, year: null, color: colorEntry ? colorEntry[0] : '',
+    colorHex: vehicleColorHex(colorEntry ? colorEntry[0] : ''), plate, bodyType: found.bodyType,
+    seats: found.seats, category: found.category, services: 'Viagens + Entrega' };
+  return { brand: '', model: t, year: null, color: colorEntry ? colorEntry[0] : '',
+    colorHex: vehicleColorHex(colorEntry ? colorEntry[0] : ''), plate, bodyType: 'hatch', seats: 5,
+    category: 'Econômico', services: 'Viagens + Entrega' };
+}
+// Backfill: motorista antigo (carModel texto) ganha veículo ativo sem perder dados.
+for (const d of db.prepare('SELECT * FROM drivers').all()) {
+  if (db.prepare('SELECT id FROM driver_vehicles WHERE driverId=? LIMIT 1').get(d.id)) continue;
+  const text = String(d.carModel || '').trim();
+  let found = null;
+  for (const b of VEHICLE_CATALOG) for (const m of b.models) {
+    if (text.toLowerCase().includes(m.model.toLowerCase())) { found = m; break; }
+  }
+  const colorEntry = VEHICLE_COLORS.find(([name]) => text.toLowerCase().includes(name.toLowerCase()));
+  const v = found
+    ? { brand: found.brand, model: found.model, year: d.vehicleYear || null, color: colorEntry ? colorEntry[0] : (d.vehicleColor || ''),
+        colorHex: vehicleColorHex(colorEntry ? colorEntry[0] : d.vehicleColor), plate: d.plate,
+        bodyType: found.bodyType, seats: found.seats, category: found.category, services: 'Viagens + Entrega' }
+    : { brand: d.vehicleBrand || '', model: text, year: d.vehicleYear || null, color: d.vehicleColor || '',
+        colorHex: vehicleColorHex(d.vehicleColor), plate: d.plate, bodyType: d.vehicleBodyType || 'hatch',
+        seats: d.vehicleSeats || 5, category: d.vehicleCategory || 'Econômico', services: 'Viagens + Entrega' };
+  saveDriverVehicle(d.id, v, true);
+}
 const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanText = (v,max=200) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);
 const validLatLng = (lat,lng) => Number.isFinite(+lat)&&Number.isFinite(+lng)&&Math.abs(+lat)<=90&&Math.abs(+lng)<=180;
@@ -350,7 +493,7 @@ function verifyPassword(pw, stored) {
     return check.length === expected.length && crypto.timingSafeEqual(check, expected);
   } catch { return false; }
 }
-function publicDriver(d) { if (!d) return d; const { passwordHash, ...r } = d; return r; }
+function publicDriver(d) { if (!d) return d; const { passwordHash, ...r } = d; return { ...r, vehicle: activeVehicleFor(d), vehicles: driverVehicles(d.id) }; }
 function publicPassenger(p) { if (!p) return p; const { passwordHash, resetToken, resetExpires, ...r } = p; return r; }
 function publicSettings(s) { if (!s) return s; const { adminPasswordHash, weatherJson, weatherFetchedAt, ...r } = s; return { ...r, adminPasswordSet: !!adminPasswordHash }; }
 
@@ -1553,7 +1696,7 @@ const server = http.createServer(async (req, res) => {
       html = html.replace(/<title>[^<]*<\/title>/, '<title>' + cfg.title + '</title>');
       html = html.replace(/href="\/manifest[^"]*\.webmanifest"/, 'href="' + cfg.manifest + '"');
       html = html.replace(/name="theme-color" content="[^"]*"/, 'name="theme-color" content="' + cfg.theme + '"');
-      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=18').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=18');
+      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=20').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=20');
       html = html.replace('</head>', '<script>window.__VIA_APP__=' + JSON.stringify(cfg.app) + ';</script></head>');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(html);
@@ -1561,7 +1704,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=18', '/app.js?v=18', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=20', '/app.js?v=20', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v13';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -1734,6 +1877,48 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { suggestions: await pickupSuggestions(lat,lng) });
     }
 
+    // ---- v19: catálogo + veículos do motorista ----
+    if (method === 'GET' && pathname === '/api/vehicles/catalog') {
+      const models = VEHICLE_CATALOG.reduce((n, b) => n + b.models.length, 0);
+      return sendJson(res, 200, { brands: VEHICLE_CATALOG, colors: VEHICLE_COLORS.map(([name, hex]) => ({ name, hex })),
+        brandCount: VEHICLE_CATALOG.length, modelCount: models, yearMin: 2012, yearMax: 2026 });
+    }
+    const mDrvVehicles = pathname.match(/^\/api\/drivers\/(\d+)\/vehicles$/);
+    if (mDrvVehicles && method === 'GET') {
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(+mDrvVehicles[1]);
+      if (!drv) return sendJson(res, 404, { error: 'Motorista não encontrado.' });
+      return sendJson(res, 200, { vehicles: driverVehicles(drv.id), vehicle: activeVehicleFor(drv) });
+    }
+    if (mDrvVehicles && method === 'POST') {
+      const b = await readBody(req);
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(+mDrvVehicles[1]);
+      if (!drv) return sendJson(res, 404, { error: 'Motorista não encontrado.' });
+      const vn = normalizeVehicleInput(b);
+      if (vn.error || !vn.vehicle) return sendJson(res, 400, { error: vn.error || 'Escolha marca, modelo, ano, cor e placa.' });
+      const vehicle = saveDriverVehicle(drv.id, vn.vehicle, b.activate !== false);
+      return sendJson(res, 201, { vehicle, vehicles: driverVehicles(drv.id), driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(drv.id)) });
+    }
+    const mDrvVehicleOne = pathname.match(/^\/api\/drivers\/(\d+)\/vehicles\/(\d+)(\/activate)?$/);
+    if (mDrvVehicleOne && method === 'POST') {
+      const b = await readBody(req);
+      const drv = db.prepare('SELECT * FROM drivers WHERE id=?').get(+mDrvVehicleOne[1]);
+      const row = db.prepare('SELECT * FROM driver_vehicles WHERE id=? AND driverId=?').get(+mDrvVehicleOne[2], +mDrvVehicleOne[1]);
+      if (!drv || !row) return sendJson(res, 404, { error: 'Veículo não encontrado.' });
+      if (mDrvVehicleOne[3]) {
+        db.prepare('UPDATE driver_vehicles SET active=0 WHERE driverId=?').run(drv.id);
+        db.prepare('UPDATE driver_vehicles SET active=1 WHERE id=?').run(row.id);
+        syncDriverVehicleColumns(drv.id, vehicleRowOut(row));
+      } else {
+        const vn = normalizeVehicleInput({ ...b, plate: b.plate || row.plate }, vehicleRowOut(row));
+        if (vn.error || !vn.vehicle) return sendJson(res, 400, { error: vn.error || 'Dados do veículo inválidos.' });
+        db.prepare('UPDATE driver_vehicles SET brand=?,model=?,year=?,color=?,colorHex=?,plate=?,bodyType=?,seats=?,category=?,services=? WHERE id=?')
+          .run(vn.vehicle.brand, vn.vehicle.model, vn.vehicle.year, vn.vehicle.color, vn.vehicle.colorHex, vn.vehicle.plate, vn.vehicle.bodyType, vn.vehicle.seats, vn.vehicle.category, vn.vehicle.services, row.id);
+        if (row.active) syncDriverVehicleColumns(drv.id, vn.vehicle);
+      }
+      return sendJson(res, 200, { vehicles: driverVehicles(drv.id), vehicle: activeVehicleFor(db.prepare('SELECT * FROM drivers WHERE id=?').get(drv.id)),
+        driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(drv.id)) });
+    }
+
     // ---- visão geral (admin + painéis) ----
     if (method === 'GET' && pathname === '/api/overview') {
       expireOldOffers();
@@ -1764,12 +1949,17 @@ const server = http.createServer(async (req, res) => {
     // ---- motorista: cadastro / login / online / recarga ----
     if (method === 'POST' && pathname === '/api/drivers/register') {
       const b = await readBody(req);
-      if (!b.name || !b.phone || !b.cpf || !b.carModel || !b.plate) return sendJson(res, 400, { error: 'Faltam dados: nome, telefone, CPF, carro e placa.' });
+      const vehNorm = normalizeVehicleInput(b);
+      if (vehNorm.error) return sendJson(res, 400, { error: vehNorm.error });
+      if (!b.name || !b.phone || !b.cpf || (!b.carModel && !vehNorm.vehicle) || !b.plate) return sendJson(res, 400, { error: 'Faltam dados: nome, telefone, CPF, carro e placa.' });
       if (!b.email || !b.password) return sendJson(res, 400, { error: 'Informe e-mail e senha.' });
       if (db.prepare('SELECT id FROM drivers WHERE phone=? OR email=?').get(b.phone, b.email)) return sendJson(res, 409, { error: 'Já existe motorista com esse telefone ou e-mail.' });
       const r = db.prepare("INSERT INTO drivers (name, phone, email, passwordHash, cpf, cnh, carModel, plate, vehicleType, referralCode, referredBy, photoUrl, crlvUrl, carPhotoUrl, status, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?)")
-        .run(b.name, b.phone, b.email, hashPassword(b.password), b.cpf, b.cnh || '', b.carModel, b.plate, b.vehicleType === 'moto' ? 'moto' : 'carro', newReferralCode('VIA'), b.referralCode || null, saveUpload(b.photo), saveUpload(b.crlv), saveUpload(b.carPhoto), now());
-      const newDriver = db.prepare('SELECT * FROM drivers WHERE id=?').get(Number(r.lastInsertRowid));
+        .run(b.name, b.phone, b.email, hashPassword(b.password), b.cpf, b.cnh || '', vehNorm.vehicle ? (vehNorm.vehicle.brand + ' ' + vehNorm.vehicle.model) : b.carModel, String(b.plate).toUpperCase(), b.vehicleType === 'moto' ? 'moto' : 'carro', newReferralCode('VIA'), b.referralCode || null, saveUpload(b.photo), saveUpload(b.crlv), saveUpload(b.carPhoto), now());
+      const newDriverId = Number(r.lastInsertRowid);
+      if (vehNorm.vehicle) saveDriverVehicle(newDriverId, vehNorm.vehicle, true);
+      else saveDriverVehicle(newDriverId, legacyVehicleFromText(b.carModel, String(b.plate).toUpperCase()), true);
+      const newDriver = db.prepare('SELECT * FROM drivers WHERE id=?').get(newDriverId);
       // Indicação: quem indicou e quem foi indicado ganham cupom de R$ 5.
       if (b.referralCode) {
         const refD = db.prepare('SELECT id FROM drivers WHERE referralCode=?').get(b.referralCode);
@@ -2240,8 +2430,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ride: { id:ride.id, status:ride.status, state, fareCents:ride.fareCents, distanceKm:ride.distanceKm, durationMin:ride.durationMin,
           fromLabel:ride.fromLabel, toLabel:ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng,
-          boardingCode:ride.boardingCode, payment:ride.payment, stops, surgeMultiplier:ride.surgeMultiplier||100, shareCode:ride.shareCode, acceptedAt:ride.acceptedAt, arrivedAt:ride.arrivedAt, assistanceFlag:ride.assistanceFlag||null, entranceNote:ride.entranceNote||null, riskLevel:ride.riskLevel||'baixo', safetyMode:!!ride.safetyMode, safetyNote:ride.safetyNote||null, autoShare:!!ride.safetyMode },
-        driver: driverRow ? { id:driverRow.id, name:driverRow.name, carModel:driverRow.carModel, plate:driverRow.plate, photoUrl:driverRow.photoUrl,
+          boardingCode:ride.boardingCode, payment:ride.payment, categoryName:(db.prepare('SELECT name FROM categories WHERE id=?').get(ride.categoryId)||{}).name||'Econômico', stops, surgeMultiplier:ride.surgeMultiplier||100, shareCode:ride.shareCode, acceptedAt:ride.acceptedAt, arrivedAt:ride.arrivedAt, assistanceFlag:ride.assistanceFlag||null, entranceNote:ride.entranceNote||null, riskLevel:ride.riskLevel||'baixo', safetyMode:!!ride.safetyMode, safetyNote:ride.safetyNote||null, autoShare:!!ride.safetyMode },
+        driver: driverRow ? { id:driverRow.id, name:driverRow.name, carModel:driverRow.carModel, plate:driverRow.plate, photoUrl:driverRow.photoUrl, vehicle: activeVehicleFor(driverRow),
           lat:driverRow.lat, lng:driverRow.lng, heading:driverRow.heading, speedKmh:driverRow.speedKmh, posUpdatedAt:driverRow.posUpdatedAt,
           online:driverRow.online, rating:rating.avg, ratingsCount:rating.count } : null,
         etaMin: eta ? eta.etaMin : null, etaMinFloat: eta ? eta.etaMinFloat : null,
@@ -2748,6 +2938,18 @@ const server = http.createServer(async (req, res) => {
           b.goalCents==null?(drv.goalCents??20000):Math.max(0,toInt(b.goalCents,20000)),
           b.carModel?String(b.carModel).slice(0,60):null, b.plate?String(b.plate).slice(0,10):null,
           b.vehicleType?(b.vehicleType==='moto'?'moto':'carro'):null, drv.id);
+      if (b.vehicleBrand || b.vehicleModel || b.brand || b.model) {
+        const cur = activeVehicleFor(drv);
+        const vn = normalizeVehicleInput({ ...b, plate: b.plate || cur.plate }, cur);
+        if (vn.error) return sendJson(res, 400, { error: vn.error });
+        if (vn.vehicle) {
+          const row = db.prepare('SELECT * FROM driver_vehicles WHERE driverId=? ORDER BY active DESC, id LIMIT 1').get(drv.id);
+          if (row) db.prepare('UPDATE driver_vehicles SET brand=?,model=?,year=?,color=?,colorHex=?,plate=?,bodyType=?,seats=?,category=?,services=? WHERE id=?')
+            .run(vn.vehicle.brand, vn.vehicle.model, vn.vehicle.year, vn.vehicle.color, vn.vehicle.colorHex, vn.vehicle.plate, vn.vehicle.bodyType, vn.vehicle.seats, vn.vehicle.category, vn.vehicle.services, row.id);
+          else saveDriverVehicle(drv.id, vn.vehicle, true);
+          syncDriverVehicleColumns(drv.id, vn.vehicle);
+        }
+      }
       const updated = db.prepare('SELECT * FROM drivers WHERE id=?').get(drv.id);
       const docDays = updated.docExpiry ? Math.ceil((new Date(updated.docExpiry)-Date.now())/86400000) : null;
       return sendJson(res, 200, { driver: publicDriver(updated), docExpiryDays: docDays, docWarning: docDays!=null && docDays<=30 });
@@ -2771,7 +2973,7 @@ const server = http.createServer(async (req, res) => {
       const kind = u.searchParams.get('kind') || 'rides';
       const esc = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
       let rows=[], cols=[];
-      if (kind==='drivers') { cols=['id','name','phone','email','carModel','plate','vehicleType','status','online','creditCents','createdAt']; rows=db.prepare('SELECT '+cols.join(',')+' FROM drivers ORDER BY id').all(); }
+      if (kind==='drivers') { cols=['id','name','phone','email','carModel','vehicleBrand','vehicleModel','vehicleYear','vehicleColor','plate','vehicleType','status','online','creditCents','createdAt']; rows=db.prepare('SELECT '+cols.join(',')+' FROM drivers ORDER BY id').all(); }
       else if (kind==='finance') { cols=['id','driverId','kind','amountCents','label','createdAt']; rows=db.prepare('SELECT '+cols.join(',')+' FROM transactions ORDER BY id').all(); }
       else { cols=['id','passengerId','driverId','categoryId','fromLabel','toLabel','distanceKm','durationMin','fareCents','commissionCents','driverNetCents','payment','status','createdAt','completedAt']; rows=db.prepare('SELECT '+cols.join(',')+' FROM rides ORDER BY id').all(); }
       const csv = [cols.join(','), ...rows.map(r=>cols.map(c=>esc(r[c])).join(','))].join('\n');
@@ -3029,7 +3231,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/admin/backup') {
       const b=await readBody(req); if(!requireAdmin(b))return sendJson(res,403,{error:'Senha do admin incorreta.'});
-      const tables=['settings','categories','drivers','passengers','rides','offers','transactions','coupons','complaints','notifications','loyalty_events','incidents','identity_reviews','ops_incentives','vehicle_costs','chat_flags','driver_breaks'];
+      const tables=['settings','categories','drivers','passengers','rides','offers','transactions','coupons','complaints','notifications','loyalty_events','incidents','identity_reviews','ops_incentives','vehicle_costs','driver_vehicles','chat_flags','driver_breaks'];
       const data={version:VIA_VERSION,exportedAt:now(),tables:{}};
       for(const t of tables){let rows=db.prepare(`SELECT * FROM ${t}`).all();if(t==='settings')rows=rows.map(publicSettings);if(t==='drivers')rows=rows.map(publicDriver);if(t==='passengers')rows=rows.map(publicPassenger);data.tables[t]=rows;}
       if(u.searchParams.get('format')==='csv'||b.format==='csv'){

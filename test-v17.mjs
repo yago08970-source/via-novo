@@ -17,8 +17,8 @@ const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'u
 const css = fs.readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 
-check('assets v18 / SW via-v17', html.includes('/app.js?v=18') && html.includes('/styles.css?v=18') &&
-  sw.includes("const CACHE = 'via-v17'") && sw.includes('/app.js?v=18'));
+check('assets v18 / SW via-v18', html.includes('/app.js?v=20') && html.includes('/styles.css?v=20') &&
+  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
 
 // bug do print: cartão velho sobreposto no Escolher viagem
 check('limpeza de estado terminal existe e é usada',
@@ -55,7 +55,7 @@ check('banner de navegação só no motorista',
 
 // fluxo real: corrida completa -> live terminal -> nova cotação com rota
 const health = await api('/api/health');
-check('health 17.0.0', health.ok && health.version === '17.0.0' && health.db === 'ok');
+check('health 18.0.0', health.ok && health.version === '19.0.0' && health.db === 'ok');
 let d = await api('/api/drivers/register', 'POST', { name: 'Motorista V17', phone: '15999991701', email: 'v17@teste.com', password: 'senha123', cpf: '11122233355', cnh: '12345678901', carModel: 'HB20 branco', plate: 'V17A17' });
 const driverId = d.driver.id;
 await api(`/api/admin/drivers/${driverId}/approve`, 'POST');

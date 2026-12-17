@@ -28,7 +28,7 @@ let appMode = null; // 'passenger' | 'driver' | 'admin' | null (entry screen)
 let paxTab = 'ride', drvTab = 'offers', adminTab = 'overview';
 let sseSource = null, sseKey = '', ssePollTimer = null, sseAdminTimer = null, sseBackoffMs = 1000, sseReconnectTimer = null;
 let lastEarnings = null, walletInfo = null, trustedContacts = [];
-let driverSettings = Object.assign({ sound: true, vibration: true, voiceAlerts: true, voiceCommands: true, categories: ['Econômico', 'Conforto', 'SUV'], navigation: 'google' },
+let driverSettings = Object.assign({ sound: true, ringtone: true, ringVolume: 80, vibration: true, voiceAlerts: true, voiceCommands: true, categories: ['Econômico', 'Conforto', 'SUV'], navigation: 'google' },
   JSON.parse(localStorage.getItem('via_driver_settings') || '{}'));
 
 const QUEUEABLE = /\/api\/(rides\/\d+\/(arrived|start|complete|cancel)|offers\/\d+\/(accept|reject)|drivers\/\d+\/(position|heartbeat))/;
@@ -212,7 +212,7 @@ function backToPaxHome() { __paxStage = 'home'; updateV14Chrome(); window.scroll
 function openRecommended() { renderRecommended(); $('drv-recommended').classList.remove('hidden'); }
 function closeRecommended() { $('drv-recommended').classList.add('hidden'); }
 async function goOfflineFromSheet() { closeRecommended(); if (driver && driver.online) await toggleOnline(); }
-async function confirmStartOnline() { __drvStarting = false; updateV14Chrome(); await toggleOnline(true); }
+async function confirmStartOnline() { unlockOfferAudio(); __drvStarting = false; updateV14Chrome(); await toggleOnline(true); }
 function renderRecommended() {
   const box = $('rec-rows'); if (!box) return;
   const e = lastEarnings || {}, f = e.forecast || {};
@@ -295,21 +295,72 @@ function statusPill(status) {
   return '<span class="pill ' + cls + '">' + (STATUS_LABEL[status] || status) + '</span>';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); }
-// Som da oferta (WebAudio, sem arquivo) + vibração, estilo Uber/TruHail.
-function playOfferSound() {
-  if (driverSettings && driverSettings.sound === false && driverSettings.vibration === false) return;
+// Toque de chamada próprio do Via (v18): WebAudio gerado, sem arquivo.
+// Toca SEGUIDO em loop enquanto a oferta estiver na tela; para só ao
+// aceitar, recusar, expirar ou cancelar. Vibração repetida junto.
+let __ringCtx = null, __ringTimer = null, __ringVibTimer = null, __ringNodes = [], __ringOfferId = null;
+window.__viaRingtoneLog = window.__viaRingtoneLog || [];
+function ringLog(action, offerId) { window.__viaRingtoneLog.push({ action, offerId: offerId ?? __ringOfferId, at: Date.now() }); }
+function unlockOfferAudio() {
   try {
-    if (driverSettings && driverSettings.sound === false) { if (navigator.vibrate) navigator.vibrate([300, 100, 300]); return; }
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.25, 0.5].forEach((d, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.connect(g); g.connect(ctx.destination);
-      o.frequency.value = [880, 1100, 880][i]; g.gain.value = 0.15;
-      o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.2);
-    });
-    if (navigator.vibrate && (!driverSettings || driverSettings.vibration !== false)) navigator.vibrate([300, 100, 300]);
+    if (!__ringCtx) __ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (__ringCtx.state === 'suspended') __ringCtx.resume();
+    const o = __ringCtx.createOscillator(), g = __ringCtx.createGain();
+    g.gain.value = 0.0001; o.connect(g); g.connect(__ringCtx.destination);
+    o.start(); o.stop(__ringCtx.currentTime + 0.03);
+    ringLog('unlock', null);
   } catch {}
 }
+function ringCycle() {
+  if (!__ringCtx) return;
+  const vol = Math.max(0, Math.min(100, driverSettings.ringVolume ?? 80)) / 100 * 0.5;
+  // Melodia de chamada Via: mi-sol-mi-dó agudo, pausa curta, repete.
+  const notes = [[1318.5, 0], [1568, 0.22], [1318.5, 0.44], [2093, 0.66]];
+  notes.forEach(([freq, delay]) => {
+    const o = __ringCtx.createOscillator(), g = __ringCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    const t = __ringCtx.currentTime + delay;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), t + 0.03);
+    g.gain.setValueAtTime(Math.max(vol, 0.0002), t + 0.16);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+    o.connect(g); g.connect(__ringCtx.destination);
+    o.start(t); o.stop(t + 0.23);
+    __ringNodes.push(o);
+  });
+  __ringNodes = __ringNodes.slice(-16);
+}
+function startOfferRingtone(offerId) {
+  if (driverSettings.ringtone === false || driverSettings.sound === false) {
+    if (navigator.vibrate && driverSettings.vibration !== false && __ringOfferId !== offerId) {
+      __ringOfferId = offerId; navigator.vibrate([400, 200, 400]); ringLog('start-vibration-only', offerId);
+    }
+    return;
+  }
+  if (__ringTimer && __ringOfferId === offerId) return; // já tocando p/ esta oferta
+  stopOfferRingtone('troca-de-oferta');
+  unlockOfferAudio();
+  __ringOfferId = offerId;
+  ringCycle();
+  __ringTimer = setInterval(ringCycle, 1600); // loop seguido com pausa curta
+  if (navigator.vibrate && driverSettings.vibration !== false) {
+    navigator.vibrate([400, 200, 400]);
+    __ringVibTimer = setInterval(() => navigator.vibrate([400, 200, 400]), 1600);
+  }
+  ringLog('start', offerId);
+}
+function stopOfferRingtone(reason) {
+  if (!__ringTimer && !__ringVibTimer && __ringOfferId == null) return;
+  if (__ringTimer) clearInterval(__ringTimer);
+  if (__ringVibTimer) clearInterval(__ringVibTimer);
+  __ringTimer = null; __ringVibTimer = null;
+  __ringNodes.forEach(o => { try { o.stop(); } catch {} });
+  __ringNodes = [];
+  if (navigator.vibrate) navigator.vibrate(0);
+  ringLog('stop:' + (reason || 'manual'), __ringOfferId);
+  __ringOfferId = null;
+}
+function playOfferSound(offerId) { startOfferRingtone(offerId ?? 'sse'); }
 
 // ---- mapa 3D (MapLibre GL, estilo Uber) ----
 function bearingBetween(aLat, aLng, bLat, bLng) {
@@ -360,7 +411,7 @@ let lastFitKey = '', lastOfferRouteKey = '';
 function routeColors() {
   return mapStyleNow === 'dark'
     ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#ffffff', dashedCase: 'rgba(0,0,0,.65)' }
-    : { solid: '#111827', solidCase: 'rgba(255,255,255,.95)', dashed: '#4b5563', dashedCase: 'rgba(255,255,255,.95)' };
+    : { solid: '#000000', solidCase: 'rgba(255,255,255,.92)', dashed: '#111111', dashedCase: 'rgba(255,255,255,.92)' };
 }
 function ensureMapLayers(m) {
   try {
@@ -369,8 +420,8 @@ function ensureMapLayers(m) {
     if (!m.getLayer('via-heat')) m.addLayer({ id: 'via-heat', type: 'circle', source: 'via-heat', paint: { 'circle-radius': ['+', 14, ['*', ['coalesce', ['get', 'weight'], 1], 6]], 'circle-color': '#ec4899', 'circle-opacity': 0.38, 'circle-blur': 0.5 } });
     const c = routeColors();
     if (!m.getSource('via-route')) m.addSource('via-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solidCase, 'line-width': 10, 'line-opacity': 0.95 } });
-    if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solid, 'line-width': 6, 'line-opacity': 1 } });
+    if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solidCase, 'line-width': 11, 'line-opacity': 0.95 } });
+    if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solid, 'line-width': 7, 'line-opacity': 1 } });
     if (!m.getSource('via-route-dashed')) m.addSource('via-route-dashed', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!m.getLayer('via-route-dashed-casing')) m.addLayer({ id: 'via-route-dashed-casing', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashedCase, 'line-width': 11, 'line-opacity': 0.95, 'line-dasharray': [1.8, 0.55] } });
     if (!m.getLayer('via-route-dashed')) m.addLayer({ id: 'via-route-dashed', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashed, 'line-width': 7, 'line-opacity': 1, 'line-dasharray': [1.8, 0.55] } });
@@ -402,8 +453,8 @@ function applyRouteState() {
       if (leafletRoute[key]) { map.removeLayer(leafletRoute[key]); leafletRoute[key] = null; }
       if (geometry) leafletRoute[key] = L.geoJSON(geometry, { style }).addTo(map);
     };
-    draw('solidCase', routeState.trip, { color: c.solidCase, weight: 10, opacity: .95, lineCap: 'round' });
-    draw('solid', routeState.trip, { color: c.solid, weight: 6, opacity: 1, lineCap: 'round' });
+    draw('solidCase', routeState.trip, { color: c.solidCase, weight: 11, opacity: .95, lineCap: 'round' });
+    draw('solid', routeState.trip, { color: c.solid, weight: 7, opacity: 1, lineCap: 'round' });
     draw('dashedCase', routeState.leg, { color: c.dashedCase, weight: 11, opacity: .95, dashArray: '14 5', lineCap: 'round' });
     draw('dashed', routeState.leg, { color: c.dashed, weight: 7, opacity: 1, dashArray: '14 5', lineCap: 'round' });
     routeLine = leafletRoute.solid;
@@ -1022,9 +1073,9 @@ async function loadNearbyDrivers() {
       if (!d.lat) return;
       if (driver && d.id === driver.id) return; // v15: nunca desenhar o próprio carro ao lado do puck
       if (mapEngine === 'maplibre' && map) {
-        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 36), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
+        nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 40), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
       } else if (mapEngine === 'leaflet' && map) {
-        nearbyMarkers.push(L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 36) }).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
+        nearbyMarkers.push(L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 40) }).addTo(map).bindPopup(d.name + ' • ' + d.carModel));
       }
     });
   } catch {}
@@ -1167,6 +1218,7 @@ async function cancelRide() {
   } catch (e) { toast(e.message); }
 }
 async function acceptOffer(offerId) {
+  stopOfferRingtone('aceitou');
   try { await api(`/api/offers/${offerId}/accept`, 'POST', { idempotencyKey: idemKey('accept-' + offerId) }); toast('Oferta aceita!'); } catch (e) { toast(e.message); }
 }
 function renderPassengerRide(data) {
@@ -1187,13 +1239,14 @@ function renderPassengerRide(data) {
   if (counters.length) html += counters.map(o => `<div class="card">Contraproposta de <b>${o.driverName}</b> (${o.carModel} • ${o.plate}): <b>${BRL(o.fareCents)}</b><br><button class="btn green" onclick="acceptOffer(${o.id})">Aceitar ${BRL(o.fareCents)}</button></div>`).join('');
   if (ride.driverId && ['accepted', 'arrived', 'in_progress'].includes(ride.status)) {
     const d = overview.drivers.find(x => x.id === ride.driverId);
-    html += `<div class="card">Motorista: <b>${d ? d.name : ''}</b> • ${d ? d.carModel + ' • ' + d.plate : ''}<br>Destino: ${ride.toLabel}</div>`;
+    html += `<div class="card">Motorista: <b>${d ? d.name : ''}</b>${d ? passengerVehicleCard(d) : ''}Destino: ${ride.toLabel}</div>`;
     $('pax-code-num').textContent = ride.boardingCode;
     $('pax-code').classList.remove('hidden'); $('pax-chat').classList.remove('hidden');
     renderChat(messages, $('chat-box'), 'passenger');
   }
   if (ride.status === 'completed') {
-    html += `<div class="card">Viagem concluída! Avalie o motorista:<br>
+    const drvDone = overview && overview.drivers ? overview.drivers.find(x => x.id === ride.driverId) : null;
+    html += `<div class="card">Viagem concluída! Avalie o motorista:${drvDone ? passengerVehicleCard(drvDone) : ''}<br>
       <div class="rate-tags">${['Pontual', 'Educado', 'Carro limpo', 'Direção segura', 'Ar-condicionado'].map(t => `<label><input type="checkbox" class="rate-tag" value="${t}"> ${t}</label>`).join('')}</div>
       <input id="rate-comment" placeholder="Comentário (opcional)">
       <div class="row">${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s} de 5</button>`).join('')}</div>
@@ -1236,13 +1289,14 @@ function scrollToHeading(text) {
 }
 
 // ---- motorista ----
-function toggleDriverRegister(e) { e.preventDefault(); $('drv-login').classList.toggle('hidden'); $('drv-register').classList.toggle('hidden'); }
+function toggleDriverRegister(e) { e.preventDefault(); $('drv-login').classList.toggle('hidden'); $('drv-register').classList.toggle('hidden');
+  loadVehicleCatalog().then(() => fillVehicleSelectors('d-veh', null)); }
 async function registerDriver() {
   try {
     const { driver: d } = await api('/api/drivers/register', 'POST', {
       name: $('d-name').value.trim(), phone: $('d-phone').value.trim(), email: $('d-email').value.trim(),
       password: $('d-pass').value, cpf: $('d-cpf').value.trim(), cnh: $('d-cnh').value.trim(),
-      carModel: $('d-car').value.trim(), plate: $('d-plate').value.trim(),
+      ...readVehicleForm('d-veh'), carModel: [$('d-veh-brand').value, $('d-veh-model').value].filter(Boolean).join(' '),
       vehicleType: $('d-vehicle').value, referralCode: $('d-referral').value.trim() });
     driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d));
     applyDriver(); toast('Cadastrado! Aguarde a aprovação do admin para ficar online.');
@@ -1275,12 +1329,14 @@ function applyDriver() {
   }
   $('drv-auth').classList.add('hidden'); $('drv-main').classList.remove('hidden');
   $('drv-name').textContent = driver.name;
-  if ($('drv-sub')) $('drv-sub').textContent = [driver.carModel, driver.plate, statusLabel(driver.status), driver.identityVerified ? 'identidade verificada' : null].filter(Boolean).join(' • ');
+  if ($('drv-sub')) $('drv-sub').textContent = [vehicleShortLabel(driver.vehicle, driver.carModel), driver.plate, statusLabel(driver.status), driver.identityVerified ? 'identidade verificada' : null].filter(Boolean).join(' • ');
   $('drv-credit').textContent = 'Crédito: ' + BRL(driver.creditCents);
   $('online-btn').textContent = 'Ficar online';
   if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
   if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${statusLabel(driver.status)}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
-  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = `<b>${driver.carModel || '—'}</b> • Placa <b>${driver.plate || '—'}</b> • ${vehicleLabel(driver.vehicleType)}`;
+  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = '<div class="veh-hero small">' + vehicleIllustrationSvg(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</div>' +
+    '<b>' + escHtml(vehicleTitleLabel(driver.vehicle, driver.carModel)) + '</b> • Placa <b>' + escHtml(driver.plate || '—') + '</b> • ' + vehicleLabel(driver.vehicleType) +
+    '<br><button type="button" class="btn" onclick="showDrvTab(\'account\');openDriverVehicles()">Gerenciar veículos</button>';
   fillDriverSettingsUI(); renderDriverDocs();
   loadEarnings(); loadDrvNotif(); loadDrvSupport();
   if (driver.online) startGpsWatch();
@@ -1316,6 +1372,7 @@ async function loadDrvNotif() {
   } catch {}
 }
 async function cancelRideDriver() {
+  stopOfferRingtone('cancelou');
   if (!rideId) return;
   try { await api(`/api/rides/${rideId}/cancel`, 'POST', { reason: $('drv-cancel-reason').value.trim() || 'Motorista cancelou', by: 'driver' }); toast('Corrida cancelada.'); }
   catch (e) { toast(e.message); }
@@ -1323,6 +1380,7 @@ async function cancelRideDriver() {
 async function toggleOnline(confirmed) {
   if (!driver) return;
   const goingOnline = !driver.online;
+  if (goingOnline) unlockOfferAudio(); else stopOfferRingtone('offline');
   // v14: Ficar online abre o mapa com o círculo COMEÇAR (confirmar o turno).
   if (goingOnline && !confirmed) { __drvStarting = true; showDrvTab('offers'); updateV14Chrome(); return; }
   __drvStarting = false;
@@ -1351,6 +1409,7 @@ function renderDriverOffers(offers) {
   __hasOffer = offers.length > 0;
   document.body.classList.toggle('has-offer', __hasOffer);
   if (!offers.length) {
+    stopOfferRingtone('expirou');
     box.innerHTML = '' ;
     updateV14Chrome(); return;
   }
@@ -1414,6 +1473,7 @@ function renderDriverOffers(offers) {
   updateV14Chrome();
 }
 async function declineOffer(offerId) {
+  stopOfferRingtone('recusou');
   try {
     await api(`/api/offers/${offerId}/reject`, 'POST');
     toast('Corrida recusada.');
@@ -1422,6 +1482,7 @@ async function declineOffer(offerId) {
   } catch (e) { toast(e.message); }
 }
 async function counterOffer(rideId_, offerId) {
+  stopOfferRingtone('contraproposta');
   const v = parseFloat($('counter-' + offerId).value);
   if (!v || v <= 0) return toast('Digite o valor da contraproposta.');
   try { await api(`/api/rides/${rideId_}/counteroffer`, 'POST', { driverId: driver.id, fareCents: Math.round(v * 100) }); toast('Contraproposta enviada ao passageiro!'); }
@@ -1564,13 +1625,13 @@ function updateAdminMapData() {
     overview.drivers.filter(d => d.online && d.lat).forEach(d => {
       seen.add(d.id);
       let holder = adminCarAnims.get(d.id);
-      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 36), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
+      if (!holder) { holder = { marker: new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 40), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(adminMap), cur: null, raf: null }; adminCarAnims.set(d.id, holder); }
       animateHolderTo(holder, d.lat, d.lng, d.heading || 0);
     });
     for (const [id, holder] of adminCarAnims) if (!seen.has(id)) { holder.marker.remove(); adminCarAnims.delete(id); }
   } else if (mapEngine === 'leaflet' && adminMap.eachLayer) {
     adminMap.eachLayer(l => { if (l instanceof L.Marker || l instanceof L.Circle) adminMap.removeLayer(l); });
-    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 36) }).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
+    overview.drivers.filter(d => d.online && d.lat).forEach(d => L.marker([d.lat, d.lng], { icon: makeCarIcon(d.heading || 0, 40) }).addTo(adminMap).bindPopup(d.name + ' • ' + d.carModel));
     // Calor da demanda: círculos nos embarques recentes.
     overview.rides.slice(0, 20).forEach(r => L.circle([r.fromLat, r.fromLng], { radius: 300, color: '#f97316', fillOpacity: 0.3 }).addTo(adminMap));
   }
@@ -1599,7 +1660,7 @@ async function poll() {
     if (role === 'driver' && driver) {
       const offers = await api(`/api/drivers/${driver.id}/offers`);
       const ids = new Set(offers.map(o => o.id));
-      if ([...ids].some(id => !lastOfferIds.has(id))) playOfferSound();
+      if (offers.length) startOfferRingtone(offers[0].id); else stopOfferRingtone('sem-oferta');
       lastOfferIds = ids;
       renderDriverOffers(offers);
       const hasActiveRide = !!(overview && overview.rides && overview.rides.some(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status)));
@@ -1665,50 +1726,43 @@ function carSvg() {
   return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Carro" role="img">'
     + '<defs>'
     + '<linearGradient id="' + u + 'body" x1="0" y1="0" x2="1" y2="0">'
-    + '<stop offset="0" stop-color="#c9ced6"/><stop offset=".22" stop-color="#ffffff"/>'
-    + '<stop offset=".5" stop-color="#eef1f5"/><stop offset=".78" stop-color="#ffffff"/>'
-    + '<stop offset="1" stop-color="#c3c9d2"/></linearGradient>'
+    + '<stop offset="0" stop-color="#05070a"/><stop offset=".18" stop-color="#2b333f"/>'
+    + '<stop offset=".5" stop-color="#0b0f16"/><stop offset=".82" stop-color="#232c38"/>'
+    + '<stop offset="1" stop-color="#04060a"/></linearGradient>'
     + '<linearGradient id="' + u + 'glass" x1="0" y1="0" x2="1" y2="1">'
-    + '<stop offset="0" stop-color="#4b5563"/><stop offset=".45" stop-color="#0d141c"/>'
-    + '<stop offset="1" stop-color="#22384c"/></linearGradient>'
-    + '<linearGradient id="' + u + 'cone" x1="0" y1="0" x2="0" y2="1">'
-    + '<stop offset="0" stop-color="#fef9c3" stop-opacity=".55"/><stop offset="1" stop-color="#fef9c3" stop-opacity="0"/></linearGradient>'
+    + '<stop offset="0" stop-color="#3a4450"/><stop offset=".4" stop-color="#05080c"/>'
+    + '<stop offset="1" stop-color="#141c26"/></linearGradient>'
+    + '<filter id="' + u + 'blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter>'
     + '</defs>'
-    // cone de luz discreto à frente (só variante nav, via CSS)
-    + '<path class="car-cone" d="M24 4 L14 -8 L50 -8 L40 4 Q32 1 24 4 Z" fill="url(#' + u + 'cone)"/>'
-    // sombra suave e realista sob o carro
-    + '<ellipse class="car-shadow" cx="32.8" cy="35.5" rx="14.5" ry="25" fill="#000" opacity=".30"/>'
-    + '<ellipse class="car-shadow-soft" cx="32.8" cy="35.5" rx="17" ry="27" fill="#000" opacity=".14"/>'
-    // rodas com aro (pontas aparecendo sob a carroceria)
-    + '<g class="car-wheels">'
-    + [[15.2,14],[43.4,14],[15.2,43],[43.4,43]].map(([x,y]) =>
-        '<g><rect x="' + x + '" y="' + y + '" width="5.4" height="10.5" rx="2.4" fill="#0a0d10"/>'
-        + '<rect x="' + (x+1.7) + '" y="' + (y+2.6) + '" width="2" height="5.3" rx="1" fill="#9aa5b1"/></g>').join('')
+    // sombra elíptica suave e deslocada, como no print (sem halo/anel/cone)
+    + '<ellipse class="car-shadow" cx="33.5" cy="36" rx="14" ry="25.5" fill="#1a2433" opacity=".26" filter="url(#' + u + 'blur)"/>'
+    // rodas discretas, só as pontas sob a carroceria
+    + '<g class="car-wheels" fill="#11151b">'
+    + [[16.4,13.5],[42.9,13.5],[16.4,42.5],[42.9,42.5]].map(([x,y]) =>
+        '<rect x="' + x + '" y="' + y + '" width="4.7" height="10" rx="2.2"/>').join('')
     + '</g>'
-    // retrovisores integrados
-    + '<g class="car-mirrors" fill="#d7dce3"><path d="M17.5 23.5 L12.8 25.2 Q12 26.8 13.6 27.4 L18 27 Z"/>'
-    + '<path d="M46.5 23.5 L51.2 25.2 Q52 26.8 50.4 27.4 L46 27 Z"/></g>'
-    // carroceria aerodinâmica: capô longo afunilado, ombros largos, traseira curta
-    + '<path class="car-body" d="M32 3.8 C37.5 3.8 41.6 6.6 43.6 11.8 C45.2 16 45.8 20.5 46.2 26 L46.6 44.5 C46.7 52.5 43.4 57.8 37.5 58.8 L26.5 58.8 C20.6 57.8 17.3 52.5 17.4 44.5 L17.8 26 C18.2 20.5 18.8 16 20.4 11.8 C22.4 6.6 26.5 3.8 32 3.8 Z" fill="url(#' + u + 'body)"/>'
-    // brilho central do capô/teto (reflexo metálico)
-    + '<path class="car-shine" d="M29.2 5.5 C27 12 26.4 20 26.6 30 L26.8 52 C26.8 55 28 57 29.4 57.6 L31 57.8 C29.8 40 29.8 20 31.2 5.2 Z" fill="#fff" opacity=".13"/>'
-    // linhas de ombro laterais
-    + '<path d="M20.6 14 C19.6 24 19.4 38 20.2 50" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.1"/>'
-    + '<path d="M43.4 14 C44.4 24 44.6 38 43.8 50" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.1"/>'
-    // faixa de LED dianteira (frente = direção óbvia)
-    + '<path class="car-headlights" d="M21.5 9.2 Q32 6.4 42.5 9.2 L41.8 11.4 Q32 9 22.2 11.4 Z" fill="#fef9c3"/>'
-    + '<path d="M23 12.6 Q32 10.6 41 12.6" fill="none" stroke="#0e8a3e" stroke-width="1.15" stroke-linecap="round"/>'
-    // cabine panorâmica de vidro (para-brisa + teto de vidro + vidro traseiro num só volume)
-    + '<path class="car-windshield car-glass-canopy" d="M23.2 24.8 C24.6 20.6 27.8 18.4 32 18.4 C36.2 18.4 39.4 20.6 40.8 24.8 L41.4 40.5 C41.2 45 38.6 47.6 32 47.6 C25.4 47.6 22.8 45 22.6 40.5 Z" fill="url(#' + u + 'glass)"/>'
-    // reflexo diagonal no vidro
-    + '<path class="car-glass-reflection" d="M27.5 20.5 L31.5 19.6 L27 45.5 L24.6 44.6 Z" fill="#fff" opacity=".20"/>'
-    + '<path d="M33.5 19.8 L35.6 20.6 L31.8 46.4 L30.4 46.2 Z" fill="#fff" opacity=".10"/>'
-    // teto / faixa verde Via sutil no centro da cabine
-    + '<rect class="car-roof car-stripe" x="30.9" y="27" width="2.2" height="14" rx="1.1" fill="#16a34a" opacity=".92"/>'
-    // tampa traseira + barra de luz inteira
-    + '<path d="M22.8 50.6 Q32 48.6 41.2 50.6" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="1.1"/>'
-    + '<rect class="car-taillights" x="21" y="54.6" width="22" height="2.5" rx="1.25" fill="#ef4444"/>'
-    + '<rect x="21" y="54.6" width="22" height="1" rx=".5" fill="#fecaca" opacity=".8"/>'
+    // retrovisores brancos
+    + '<g class="car-mirrors" fill="#141a22" stroke="#3a4452" stroke-width=".7">'
+    + '<path d="M18.6 22.8 L13.9 24.3 Q12.9 25.9 14.5 26.6 L18.9 26.4 Z"/>'
+    + '<path d="M45.4 22.8 L50.1 24.3 Q51.1 25.9 49.5 26.6 L45.1 26.4 Z"/></g>'
+    // carroceria branca: sedã afunilado, capô longo, traseira curta
+    + '<path class="car-body" d="M32 3.4 C37.8 3.4 41.9 6.4 43.9 11.8 C45.5 16.2 46 20.8 46.3 26.5 L46.7 44.8 C46.8 52.8 43.5 58.2 37.6 59.2 L26.4 59.2 C20.5 58.2 17.2 52.8 17.3 44.8 L17.7 26.5 C18 20.8 18.5 16.2 20.1 11.8 C22.1 6.4 26.2 3.4 32 3.4 Z" fill="url(#' + u + 'body)" stroke="#39434f" stroke-width=".9"/>'
+    // linhas de painel: capô, ombros, portas e porta-malas
+    + '<path class="car-hood-line" d="M23.5 17.5 Q32 15.4 40.5 17.5" fill="none" stroke="#46525f" stroke-width="1"/>'
+    + '<path d="M20.8 13.5 C19.9 24 19.7 38 20.5 50" fill="none" stroke="#3d4855" stroke-width="1"/>'
+    + '<path d="M43.2 13.5 C44.1 24 44.3 38 43.5 50" fill="none" stroke="#3d4855" stroke-width="1"/>'
+    + '<path d="M20.4 31.5 L23 31.5 M41 31.5 L43.6 31.5 M20.5 41.5 L23 41.5 M41 41.5 L43.5 41.5" stroke="#46525f" stroke-width="1.1" stroke-linecap="round"/>'
+    + '<path class="car-trunk-line" d="M22.6 51.2 Q32 49.2 41.4 51.2" fill="none" stroke="#46525f" stroke-width="1"/>'
+    // faróis pálidos e lanternas sutis (nada de LED amarelo/barra vermelha)
+    + '<path class="car-headlights" d="M21.8 8.6 Q25.5 6.9 28.6 7.6 L28.2 9.8 Q24.8 9.4 22.4 10.6 Z" fill="#dbe7f5" stroke="#5b6b7d" stroke-width=".6"/>'
+    + '<path d="M42.2 8.6 Q38.5 6.9 35.4 7.6 L35.8 9.8 Q39.2 9.4 41.6 10.6 Z" fill="#dbe7f5" stroke="#5b6b7d" stroke-width=".6"/>'
+    + '<path class="car-taillights" d="M21.6 55.4 Q25.4 54.4 28.4 54.9 L28.2 56.7 Q24.8 56.5 22 57.2 Z" fill="#d98c8c"/>'
+    + '<path d="M42.4 55.4 Q38.6 54.4 35.6 54.9 L35.8 56.7 Q39.2 56.5 42 57.2 Z" fill="#d98c8c"/>'
+    // cabine preta brilhante: para-brisa + teto + vidro traseiro num volume só
+    + '<path class="car-windshield car-glass-canopy" d="M23.4 24.6 C24.8 20.2 28 17.9 32 17.9 C36 17.9 39.2 20.2 40.6 24.6 L41.2 40.8 C41 45.4 38.4 48.1 32 48.1 C25.6 48.1 23 45.4 22.8 40.8 Z" fill="url(#' + u + 'glass)"/>'
+    + '<path class="car-roof" d="M24.9 27.8 C25.9 24.9 28.7 23.4 32 23.4 C35.3 23.4 38.1 24.9 39.1 27.8 L39.5 39.2 C39.3 42.2 37 44 32 44 C27 44 24.7 42.2 24.5 39.2 Z" fill="#ffffff" stroke="#d4dbe6" stroke-width=".7"/>'
+    + '<path class="car-glass-reflection" d="M27.8 20 L31.2 19.1 L29.4 24.6 L26.8 24.2 Z" fill="#fff" opacity=".28"/>'
+    + '<path d="M33.8 19.5 L35.4 20.2 L34.4 24.4 L33.2 24.2 Z" fill="#fff" opacity=".14"/>'
     + '</svg>';
 }
 // Carro branco visto de lado (linhas de categoria, desenho próprio limpo).
@@ -1819,9 +1873,9 @@ function ensureCarMarker(lat, lng, heading) {
   if (!map) return null;
   if (!carAnim) {
     if (mapEngine === 'maplibre') {
-      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 52, { nav: true }), anchor: 'center', rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 54), anchor: 'center', rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
     } else if (mapEngine === 'leaflet' && window.L) {
-      carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 52, { nav: true }), interactive: false }).addTo(map), cur: null, raf: null };
+      carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 54), interactive: false }).addTo(map), cur: null, raf: null };
     } else return null;
   }
   return carAnim;
@@ -1894,7 +1948,7 @@ function renderLive(live) {
     live.ride.state === 'arrived' ? '<div class="eta-big">Motorista chegou</div>' :
     live.ride.state === 'in_progress' ? `<div class="eta-big">Chegada às ${fmtClock(live.arrivalAt)} <span>• faltam ${live.etaMin} min</span></div>` :
     `<div class="eta-big">Motorista a ${live.etaMin} min <span>• ${fmtDist(live.distanceM)}</span></div>`;
-  const driverCard = d ? `<div class="card driver-live-card"><div class="avatar">${(d.name || '?').slice(0, 1).toUpperCase()}</div><div class="grow"><b>${d.name}</b> ${d.rating ? '• ' + d.rating + ' (' + d.ratingsCount + ')' : ''}<br>${d.carModel} <span class="plate-badge">${d.plate}</span>${live.target ? '<br><span class="mut">' + (live.target.kind === 'pickup' ? 'Indo para o embarque' : live.target.kind === 'stop' ? 'Indo para a parada' : 'Indo para o destino') + ': ' + (live.target.label || '') + '</span>' : ''}</div></div>` : '';
+  const driverCard = d ? `<div class="card driver-live-card"><div class="avatar">${(d.name || '?').slice(0, 1).toUpperCase()}</div><div class="grow"><b>${d.name}</b> ${d.rating ? '• ' + d.rating + ' (' + d.ratingsCount + ')' : ''}${passengerVehicleCard(d)}${live.target ? '<span class="mut">' + (live.target.kind === 'pickup' ? 'Indo para o embarque' : live.target.kind === 'stop' ? 'Indo para a parada' : 'Indo para o destino') + ': ' + (live.target.label || '') + '</span>' : ''}</div></div>` : '';
   const safetyHtml = (live.safetyAlerts && live.safetyAlerts.length)
     ? `<div class="card safety-alert">${icon('shield')} <b>Checagem de segurança:</b> ${live.safetyAlerts[0].detail}</div>` : '';
   const waitingHtml = live.waitingElapsedSec != null
@@ -1908,9 +1962,9 @@ function renderLive(live) {
   updateNavBanner(live);
   if (role === 'passenger') {
     const searching = live.ride.state === 'searching'
-      ? `<div class="searching-card"><div class="searching-pulse"></div><div class="grow"><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p><button type="button" class="btn red" onclick="cancelRide()">Cancelar corrida</button></div></div>` : '';
+      ? `<div class="searching-sheet"><div class="searching-title">Localizando o motorista parceiro</div><p class="searching-sub">Teremos mais informações em breve</p><div class="searching-progress" role="progressbar" aria-label="Localizando o motorista parceiro"><span></span></div><div class="searching-details"><small>Detalhes de Via ${escHtml(live.ride.categoryName || 'Econômico')}</small><b>Espere no local de partida no endereço ${escHtml(live.ride.fromLabel || '')}</b><span class="searching-pay">${icon('cash')} ${escHtml(paymentLabel(live.ride.payment))}</span></div><button type="button" class="btn ghost searching-cancel" onclick="cancelRide()">Cancelar corrida</button></div>` : '';
     // v9: barra compacta (mapa livre); detalhes só expandindo pela alça.
-    const compactLine = d ? `${d.name} • ${d.carModel} • <b>${d.plate}</b>` : 'Aguardando motorista';
+    const compactLine = d ? `${d.name} • ${escHtml(vehicleShortLabel(d.vehicle, d.carModel))}${d.vehicle && d.vehicle.color ? ' · ' + escHtml(d.vehicle.color) : ''} • <b>${d.plate}</b>` : 'Aguardando motorista';
     const codeHtml = live.ride.boardingCode && ['accepted', 'arrived'].includes(live.ride.status)
       ? `<div class="live-boarding-code"><small>Código de embarque</small><b>${escHtml(live.ride.boardingCode)}</b><span>Passe ao motorista para começar</span></div>` : '';
     const html = searching || ((etaBig || driverCard)
@@ -2303,6 +2357,8 @@ async function withdrawEarnings() {
 }
 function fillDriverSettingsUI() {
   if ($('set-drv-sound')) $('set-drv-sound').checked = driverSettings.sound !== false;
+  if ($('set-drv-ringtone')) $('set-drv-ringtone').checked = driverSettings.ringtone !== false;
+  if ($('set-drv-ring-volume')) $('set-drv-ring-volume').value = driverSettings.ringVolume ?? 80;
   if ($('set-drv-voice-alerts')) $('set-drv-voice-alerts').checked = driverSettings.voiceAlerts !== false;
   if ($('set-drv-voice-commands')) $('set-drv-voice-commands').checked = driverSettings.voiceCommands !== false;
   applyAccessibility();
@@ -2318,6 +2374,8 @@ function fillDriverSettingsUI() {
 async function saveDriverSettings() {
   driverSettings = {
     sound: $('set-drv-sound').checked,
+    ringtone: $('set-drv-ringtone') ? $('set-drv-ringtone').checked : true,
+    ringVolume: $('set-drv-ring-volume') ? +$('set-drv-ring-volume').value : 80,
     vibration: $('set-drv-vibration').checked,
     voiceAlerts: $('set-drv-voice-alerts') ? $('set-drv-voice-alerts').checked : true,
     voiceCommands: $('set-drv-voice-commands') ? $('set-drv-voice-commands').checked : true,
@@ -2325,6 +2383,7 @@ async function saveDriverSettings() {
     navigation: $('set-drv-nav').value
   };
   localStorage.setItem('via_driver_settings', JSON.stringify(driverSettings));
+  if (driverSettings.ringtone === false || driverSettings.sound === false) stopOfferRingtone('config-desligou');
   if (!driver) return toast('Configurações salvas neste aparelho.');
   try {
     await api(`/api/drivers/${driver.id}/settings`, 'POST', {
@@ -2437,8 +2496,8 @@ function renderAdminDrivers() {
   if (!overview) return;
   const q = ($('admin-drivers-search') ? $('admin-drivers-search').value : '').toLowerCase();
   const list = overview.drivers.filter(d => !q ||
-    [d.name, d.plate, d.phone, d.email, d.carModel].join(' ').toLowerCase().includes(q));
-  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${statusLabel(d.status)}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${d.carModel} • ${d.plate} • ${vehicleLabel(d.vehicleType)} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
+    [d.name, d.plate, d.phone, d.email, d.carModel, d.vehicle && d.vehicle.brand, d.vehicle && d.vehicle.model, d.vehicle && d.vehicle.year, d.vehicle && d.vehicle.color].join(' ').toLowerCase().includes(q));
+  $('admin-drivers').innerHTML = list.map(d => `<div class="card"><b>${d.name}</b> <span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'pending' ? 'pend' : 'bad'}">${statusLabel(d.status)}</span> ${d.identityVerified ? '<span class="pill ok">identidade verificada</span>' : '<span class="pill pend">identidade não verificada</span>'} ${d.flagged ? '<span class="pill bad">suspeito</span>' : ''}<br>${d.phone} • ${d.email || ''} • CPF ${d.cpf} • CNH ${d.cnh || '—'}<br>${escHtml(vehicleTitleLabel(d.vehicle, d.carModel))}${d.vehicle && d.vehicle.color ? ' · ' + escHtml(d.vehicle.color) : ''} • ${d.plate} • ${vehicleLabel(d.vehicleType)}${d.vehicle ? ' • ' + escHtml(d.vehicle.bodyType) + ' • ' + d.vehicle.seats + ' lugares • ' + escHtml(d.vehicle.category) : ''} • Crédito ${BRL(d.creditCents)} • ${d.online ? '<span class="pill live">online</span>' : '<span class="pill">offline</span>'} • Indicação: ${d.referralCode || '—'}<br>
       ${d.status === 'pending' ? `<button class="btn green" onclick="adminDriver(${d.id},'approve')">Aprovar</button><button class="btn red" onclick="adminDriver(${d.id},'reject')">Rejeitar</button>` : ''}
       <button class="btn" onclick="verifyDriver(${d.id},${!d.identityVerified})">${d.identityVerified ? 'Desverificar' : 'Verificar identidade'}</button>
       <button class="btn" onclick="flagDriver(${d.id},${!d.flagged})">${d.flagged ? 'Desmarcar suspeito' : 'Marcar suspeito'}</button>
@@ -2549,7 +2608,7 @@ function connectSSE(sseRole, id) {
     try { data = JSON.parse(ev.data || '{}'); } catch { data = { text: ev.data }; }
     const text = data.text || data.message || data.title || '';
     if (type === 'offer') {
-      playOfferSound(); // respeita som/vibração das configurações do motorista
+      startOfferRingtone(data.offerId ?? data.id ?? 'sse'); // toque em loop até aceitar/recusar/expirar
       if (data.fareCents) speakText('Nova corrida, ' + BRL(data.fareCents).replace('R$', 'reais') + (data.etaMin ? ', ' + Math.round(data.etaMin) + ' minutos até o passageiro' : '') + '. Toque em aceitar ou diga aceitar.');
       showBrowserNotification('Nova corrida no Via!', text || 'Você recebeu uma oferta de corrida em Boituva.');
       toast(text || 'Nova oferta de corrida!');
@@ -4191,9 +4250,9 @@ function openDriverConta(){
   drvScreen(
     '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Voltar">←</button>' +
     '<h2 class="v16-title">Conta</h2>' +
-    '<button type="button" class="v16-vehicle-row" onclick="openDriverDetails(\'Veículo\')">' +
-      (driver.carPhotoUrl ? '<span class="v16-avatar"><img src="'+escHtml(driver.carPhotoUrl)+'" alt=""></span>' : '<span class="v16-avatar vehicle-ava">' + icon('steering') + '</span>') +
-      '<span class="grow"><b>Veículos</b><small>' + escHtml(driver.carModel || '—') + ' ' + escHtml(driver.plate || '') + '</small></span></button>' +
+    '<button type="button" class="v16-vehicle-row" onclick="openDriverVehicles()">' +
+      '<span class="veh-thumb">' + vehicleIllustrationSvg(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</span>' +
+      '<span class="grow"><b>Veículos</b><small>' + escHtml(vehicleShortLabel(driver.vehicle, driver.carModel)) + ' ' + escHtml(driver.plate || '') + '</small></span></button>' +
     '<nav class="v16-conta-list" aria-label="Conta">' +
       contaRow('bag','Portal de oportunidades',"showDrvTab('discover')") +
       contaRow('idcard','Documentos',"openDriverDetails('Documentos')") +
@@ -4328,6 +4387,236 @@ async function renderPaxAccountV16(){
       row('pin','Gerenciar conta do Via','','scrollToHeading(\'Configurações\')') +
       row('info','Jurídico','','showPaxTab(\'help\')') +
     '</nav>' +
-    '<p class="pax-version">Via v17.0.0</p>';
+    '<p class="pax-version">Via v19.0.0</p>';
 }
 function openPaxInfo(title, text){ toast(title + ': ' + text); }
+
+// ================= v19: catálogo de veículos + ilustração "foto" do carro =================
+let __vehicleCatalog = null;
+const VEHICLE_COLOR_HEX = { Branco:'#f4f6f8', Preto:'#15181d', Prata:'#c8ccd2', Cinza:'#777d87', Vermelho:'#b91c1c', Azul:'#1d4ed8', Verde:'#15803d', Amarelo:'#eab308', Laranja:'#ea580c', Marrom:'#795548', Bege:'#d6c7a8', Vinho:'#7f1d2d', Dourado:'#c9a227', Roxo:'#6d28d9' };
+function shadeHex(hex, amt) {
+  const n = parseInt(String(hex || '#c8ccd2').replace('#', ''), 16);
+  const r = Math.max(0, Math.min(255, (n >> 16) + amt));
+  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+  const b = Math.max(0, Math.min(255, (n & 255) + amt));
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function vehicleTitleLabel(v, fallback) {
+  if (!v) return fallback || 'Veículo';
+  const label = [v.year, v.brand, v.model].filter(Boolean).join(' ');
+  return label || fallback || 'Veículo';
+}
+function vehicleShortLabel(v, fallback) {
+  if (!v) return fallback || 'Veículo';
+  return [v.brand, v.model, v.year].filter(Boolean).join(' ') || fallback || 'Veículo';
+}
+// Ilustração própria 3/4 por carroceria, pintada na cor real do carro.
+// Sem foto de fabricante: desenho vetorial limpo estilo catálogo.
+function vehicleIllustrationSvg(v, opts) {
+  opts = opts || {};
+  const body = (v && v.bodyType) || 'hatch';
+  const base = (v && v.colorHex) || VEHICLE_COLOR_HEX[(v && v.color) || 'Prata'] || '#c8ccd2';
+  const light = shadeHex(base, 42), dark = shadeHex(base, -46), darker = shadeHex(base, -78);
+  const bg = opts.bg || 'transparent';
+  const gid = 'vg' + Math.random().toString(36).slice(2, 8);
+  const shapes = {
+    hatch: { body: 'M50 248 L64 202 Q70 180 108 168 L176 110 Q202 88 258 84 L388 84 Q434 86 470 120 L538 154 Q582 166 596 198 L600 248 Q600 268 576 268 L72 268 Q48 268 50 248 Z',
+      glass: 'M196 118 L244 98 L332 98 L332 154 L158 154 Q176 132 196 118 Z M348 98 L394 98 Q428 100 456 128 L486 154 L348 154 Z',
+      hood: 'M470 120 L538 154 Q582 166 596 198 L524 190 Q494 150 470 120 Z', roof: 'M258 84 L388 84 Q434 86 470 120 L448 108 Q418 94 382 94 L264 94 Q226 94 196 118 L176 110 Q202 88 258 84 Z',
+      doors: 'M340 160 L340 258 M472 162 L494 258', wheelY: 266, wheelR: 46, frontX: 494, rearX: 154 },
+    sedan: { body: 'M40 248 L58 206 Q66 184 112 174 L204 116 Q230 96 290 92 L402 92 Q446 94 486 128 L554 154 Q594 164 602 200 L604 248 Q604 268 580 268 L62 268 Q38 268 40 248 Z',
+      glass: 'M222 124 L272 106 L344 106 L344 158 L186 158 Q202 138 222 124 Z M360 106 L404 106 Q436 108 466 134 L494 158 L360 158 Z',
+      hood: 'M486 128 L554 154 Q594 164 602 200 L530 192 Q504 154 486 128 Z', roof: 'M290 92 L402 92 Q446 94 486 128 L462 116 Q432 102 396 102 L296 102 Q256 102 222 124 L204 116 Q230 96 290 92 Z',
+      doors: 'M352 164 L352 258 M480 164 L502 258', wheelY: 266, wheelR: 46, frontX: 502, rearX: 146 },
+    suv: { body: 'M58 254 L66 158 Q68 132 104 126 L150 78 Q166 60 216 58 L438 58 Q482 60 514 100 L560 138 Q594 152 600 194 L602 254 Q602 272 578 272 L80 272 Q56 272 58 254 Z',
+      glass: 'M172 92 L216 72 L332 72 L332 134 L142 134 Q154 108 172 92 Z M348 72 L434 72 Q468 74 496 106 L522 134 L348 134 Z',
+      hood: 'M514 100 L560 138 Q594 152 600 194 L534 186 Q520 138 514 100 Z', roof: 'M216 58 L438 58 Q482 60 514 100 L492 88 Q464 70 428 69 L222 69 Q188 70 172 92 L150 78 Q166 60 216 58 Z',
+      doors: 'M340 140 L340 262 M494 142 L514 262 M120 58 L452 58', wheelY: 270, wheelR: 51, frontX: 500, rearX: 154 },
+    picape: { body: 'M44 252 L48 176 Q50 160 72 158 L188 158 L232 102 Q248 84 296 82 L384 82 Q420 84 448 118 L470 148 L552 148 Q590 150 600 188 L602 252 Q602 270 578 270 L64 270 Q42 270 44 252 Z',
+      glass: 'M250 110 L292 94 L338 94 L338 148 L216 148 Q232 124 250 110 Z M354 94 L388 94 Q414 96 434 122 L452 148 L354 148 Z',
+      hood: 'M470 148 L552 148 Q590 150 600 188 L524 184 Q492 164 470 148 Z', roof: 'M296 82 L384 82 Q420 84 448 118 L426 106 Q404 92 378 92 L302 92 Q270 92 250 110 L232 102 Q248 84 296 82 Z',
+      doors: 'M346 154 L346 260 M462 154 L462 260 M56 176 L188 176 L188 260 M56 176 L56 260', wheelY: 268, wheelR: 49, frontX: 500, rearX: 148 },
+    van: { body: 'M60 256 L66 124 Q70 90 114 84 L424 76 Q482 76 526 120 L568 158 Q596 176 600 214 L602 256 Q602 272 580 272 L82 272 Q58 272 60 256 Z',
+      glass: 'M100 114 L212 108 L212 166 L94 170 Q96 138 100 114 Z M228 106 L334 102 L334 166 L228 166 Z M450 100 Q490 104 520 138 L544 162 L450 164 Z',
+      hood: 'M526 120 L568 158 Q596 176 600 214 L536 206 Q526 158 526 120 Z', roof: 'M114 84 L424 76 Q482 76 526 120 L502 108 Q470 88 418 88 L122 96 Q102 98 100 114 L66 124 Q70 90 114 84 Z',
+      doors: 'M220 174 L220 260 M350 100 L350 260 M442 100 L442 260', wheelY: 270, wheelR: 47, frontX: 502, rearX: 154 },
+  };
+  const s = shapes[body] || shapes.hatch;
+  const wheel = cx => '<g class="veh-wheel"><circle cx="' + cx + '" cy="' + s.wheelY + '" r="' + s.wheelR + '" fill="' + bg + '"/>' +
+    '<circle cx="' + cx + '" cy="' + s.wheelY + '" r="' + (s.wheelR - 7) + '" fill="#101216"/>' +
+    '<circle cx="' + cx + '" cy="' + s.wheelY + '" r="' + Math.round(s.wheelR * 0.52) + '" fill="#d7dce3"/>' +
+    '<circle cx="' + cx + '" cy="' + s.wheelY + '" r="' + Math.round(s.wheelR * 0.2) + '" fill="#59616c"/>' +
+    [0, 60, 120, 180, 240, 300].map(a => { const rad = a * Math.PI / 180, r1 = s.wheelR * 0.22, r2 = s.wheelR * 0.5;
+      return '<line x1="' + (cx + Math.cos(rad) * r1).toFixed(1) + '" y1="' + (s.wheelY + Math.sin(rad) * r1).toFixed(1) +
+        '" x2="' + (cx + Math.cos(rad) * r2).toFixed(1) + '" y2="' + (s.wheelY + Math.sin(rad) * r2).toFixed(1) + '" stroke="#59616c" stroke-width="5" stroke-linecap="round"/>'; }).join('') + '</g>';
+  return '<svg class="vehicle-illustration veh-' + body + '" viewBox="0 0 640 360" role="img" aria-label="' + escHtml(vehicleTitleLabel(v)) + '" xmlns="http://www.w3.org/2000/svg">' +
+    '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="' + light + '"/><stop offset="0.45" stop-color="' + base + '"/><stop offset="1" stop-color="' + dark + '"/></linearGradient>' +
+    '<linearGradient id="' + gid + 'g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#3d4a5c"/><stop offset="0.5" stop-color="#10161f"/><stop offset="1" stop-color="#232e3d"/></linearGradient>' +
+    '<filter id="' + gid + 'b" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="9"/></filter></defs>' +
+    (bg !== 'transparent' ? '<rect width="640" height="360" fill="' + bg + '"/>' : '') +
+    '<ellipse class="veh-shadow" cx="322" cy="318" rx="272" ry="20" fill="#000" opacity="0.34" filter="url(#' + gid + 'b)"/>' +
+    '<path class="veh-body" d="' + s.body + '" fill="url(#' + gid + ')" stroke="' + darker + '" stroke-width="2.5"/>' +
+    '<path class="veh-hood" d="' + s.hood + '" fill="' + dark + '" opacity="0.55"/>' +
+    '<path class="veh-roof" d="' + s.roof + '" fill="' + light + '" opacity="0.85"/>' +
+    '<path class="veh-glass" d="' + s.glass + '" fill="url(#' + gid + 'g)" stroke="' + darker + '" stroke-width="2"/>' +
+    '<path class="veh-glass-shine" d="M250 96 L300 96 L252 150 L218 150 Z" fill="#fff" opacity="0.16"/>' +
+    '<path class="veh-doors" d="' + s.doors + '" fill="none" stroke="' + darker + '" stroke-width="2.4" opacity="0.55"/>' +
+    '<path class="veh-crease" d="M84 216 Q300 196 586 214" fill="none" stroke="' + light + '" stroke-width="4" opacity="0.65"/>' +
+    '<rect class="veh-handle" x="356" y="176" width="34" height="8" rx="4" fill="' + darker + '"/>' +
+    '<rect class="veh-handle" x="462" y="176" width="34" height="8" rx="4" fill="' + darker + '"/>' +
+    '<path class="veh-mirror" d="M462 140 q34 -8 40 8 q2 16 -18 18 l-26 2 z" fill="' + dark + '" stroke="' + darker + '" stroke-width="2"/>' +
+    '<path class="veh-headlight" d="M548 182 L592 196 Q596 210 584 214 L540 206 Q536 190 548 182 Z" fill="#f8fbff" stroke="#9fb2c8" stroke-width="2"/>' +
+    '<path class="veh-grille" d="M566 222 L598 228 L598 252 L562 250 Q556 234 566 222 Z" fill="#14181f"/>' +
+    '<path class="veh-taillight" d="M62 198 L98 192 L100 212 L66 216 Q58 206 62 198 Z" fill="#dc2626"/>' +
+    '<path class="veh-skirt" d="M92 262 L556 262 L556 274 L92 274 Z" fill="' + darker + '" opacity="0.7"/>' +
+    wheel(s.rearX) + wheel(s.frontX) +
+    '</svg>';
+}
+async function loadVehicleCatalog() {
+  if (__vehicleCatalog) return __vehicleCatalog;
+  try { __vehicleCatalog = await api('/api/vehicles/catalog'); } catch { __vehicleCatalog = { brands: [], colors: [] }; }
+  return __vehicleCatalog;
+}
+function fillVehicleSelectors(prefix, current) {
+  const brandSel = $(prefix + '-brand'), modelSel = $(prefix + '-model'), yearSel = $(prefix + '-year'), colorSel = $(prefix + '-color');
+  if (!brandSel || !__vehicleCatalog) return;
+  const cur = current || {};
+  brandSel.innerHTML = '<option value="">Marca</option>' + __vehicleCatalog.brands.map(b =>
+    '<option value="' + escHtml(b.brand) + '"' + (b.brand === cur.brand ? ' selected' : '') + '>' + escHtml(b.brand) + '</option>').join('');
+  const fillModels = () => {
+    const b = __vehicleCatalog.brands.find(x => x.brand === brandSel.value);
+    modelSel.innerHTML = '<option value="">Modelo</option>' + (b ? b.models.map(m =>
+      '<option value="' + escHtml(m.model) + '"' + (m.model === cur.model ? ' selected' : '') + '>' + escHtml(m.model) + '</option>').join('') : '');
+    fillYears();
+  };
+  const fillYears = () => {
+    const b = __vehicleCatalog.brands.find(x => x.brand === brandSel.value);
+    const m = b && b.models.find(x => x.model === modelSel.value);
+    let opts = '<option value="">Ano</option>';
+    if (m) for (let y = m.yearEnd; y >= m.yearStart; y--) opts += '<option value="' + y + '"' + (y === cur.year ? ' selected' : '') + '>' + y + '</option>';
+    yearSel.innerHTML = opts;
+  };
+  brandSel.onchange = fillModels;
+  modelSel.onchange = fillYears;
+  if (colorSel) colorSel.innerHTML = (__vehicleCatalog.colors || []).map(c =>
+    '<option value="' + escHtml(c.name) + '"' + (c.name === (cur.color || 'Branco') ? ' selected' : '') + '>' + escHtml(c.name) + '</option>').join('');
+  fillModels();
+}
+function vehicleFormHtml(prefix, current, plate) {
+  return '<div class="veh-form">' +
+    '<label>Marca<select id="' + prefix + '-brand" aria-label="Marca do veículo"></select></label>' +
+    '<label>Modelo<select id="' + prefix + '-model" aria-label="Modelo do veículo"></select></label>' +
+    '<label>Ano<select id="' + prefix + '-year" aria-label="Ano do veículo"></select></label>' +
+    '<label>Cor<select id="' + prefix + '-color" aria-label="Cor do veículo"></select></label>' +
+    '<label>Placa<input id="' + prefix + '-plate" placeholder="ABC1D23" value="' + escHtml(plate || (current && current.plate) || '') + '"></label></div>';
+}
+function readVehicleForm(prefix) {
+  return { vehicleBrand: $(prefix + '-brand').value, vehicleModel: $(prefix + '-model').value,
+    vehicleYear: Number($(prefix + '-year').value) || null, vehicleColor: $(prefix + '-color').value,
+    plate: $(prefix + '-plate').value.trim().toUpperCase() };
+}
+// Tela Veículos padrão print: foto grande, ano/marca/modelo, placa, serviços.
+async function openDriverVehicles() {
+  if (!driver) return;
+  let vehicles = driver.vehicles || [], active = driver.vehicle || null;
+  try { const r = await api('/api/drivers/' + driver.id + '/vehicles'); vehicles = r.vehicles; active = r.vehicle;
+    driver.vehicles = vehicles; driver.vehicle = active; } catch {}
+  const v = active || { model: driver.carModel, plate: driver.plate, bodyType: 'hatch', services: 'Viagens + Entrega' };
+  const others = vehicles.filter(x => !x.active);
+  drvScreen(
+    '<div class="veh-toprow"><button type="button" class="v16-close" onclick="openDriverConta()" aria-label="Voltar">←</button>' +
+    '<b>Veículos</b><button type="button" class="veh-add" onclick="openAddVehicle()">+ Adicionar</button></div>' +
+    '<div class="veh-hero">' + vehicleIllustrationSvg(v, { bg: '#171a1f' }) + '</div>' +
+    '<div class="veh-main"><div class="grow"><h2 class="veh-title">' + escHtml(vehicleTitleLabel(v, driver.carModel)) + '</h2>' +
+    '<div class="veh-plate">' + escHtml(v.plate || driver.plate || '') + '</div>' +
+    '<div class="veh-services">' + escHtml(v.services || 'Viagens + Entrega') + (v.color ? ' · ' + escHtml(v.color) : '') + '</div></div>' +
+    '<button type="button" class="veh-dots" onclick="openEditVehicle(' + (v.id || 0) + ')" aria-label="Editar veículo">⋮</button></div>' +
+    '<button type="button" class="veh-manage" onclick="openManageVehicles()">Gerenciar veículos</button>' +
+    (others.length ? '<h3 class="v16-section">Outros veículos</h3>' + others.map(x =>
+      '<button type="button" class="veh-other" onclick="activateVehicle(' + x.id + ')"><span class="veh-thumb">' +
+      vehicleIllustrationSvg(x, { bg: '#171a1f' }) + '</span><span class="grow"><b>' + escHtml(vehicleTitleLabel(x)) + '</b><small>' +
+      escHtml(x.plate) + ' · tocar para usar este</small></span><span class="menu-chev">›</span></button>').join('') : '') +
+    '<div class="veh-opportunity"><b>Descubra oportunidades de veículos</b>' +
+    '<p>Veja as opções de veículos de parceiro locador, aluguel ou compra de veículos se precisar de outro veículo.</p>' +
+    '<button type="button" class="veh-saiba" onclick="showDrvTab(\'discover\')">Saiba mais →</button></div>' +
+    '<h3 class="v16-section">Mais formas de ganhar</h3>' +
+    '<button type="button" class="v16-conta-row" onclick="showDrvTab(\'discover\')">' + icon('bag') +
+    '<span class="grow"><b>Portal de Oportunidades</b><small>Obtenha aprovação para receber oportunidades de ganhos.</small></span><span class="menu-chev">›</span></button>');
+}
+async function openAddVehicle() {
+  await loadVehicleCatalog();
+  drvScreen('<button type="button" class="v16-close" onclick="openDriverVehicles()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Adicionar veículo</h2>' + vehicleFormHtml('veh-new', null, '') +
+    '<div class="veh-preview" id="veh-new-preview"></div>' +
+    '<button type="button" class="btn big primary-cta" onclick="saveNewVehicle()">Salvar e usar este veículo</button>');
+  fillVehicleSelectors('veh-new', null);
+  previewVehicleForm('veh-new');
+  ['brand', 'model', 'year', 'color'].forEach(k => { const el = $('veh-new-' + k); if (el) el.addEventListener('change', () => previewVehicleForm('veh-new')); });
+}
+async function openEditVehicle(id) {
+  await loadVehicleCatalog();
+  const v = (driver.vehicles || []).find(x => x.id === id) || driver.vehicle || {};
+  drvScreen('<button type="button" class="v16-close" onclick="openDriverVehicles()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Editar veículo</h2>' + vehicleFormHtml('veh-edit', v, v.plate) +
+    '<div class="veh-preview" id="veh-edit-preview"></div>' +
+    '<button type="button" class="btn big primary-cta" onclick="saveEditVehicle(' + (id || 0) + ')">Salvar veículo</button>');
+  fillVehicleSelectors('veh-edit', v);
+  previewVehicleForm('veh-edit');
+  ['brand', 'model', 'year', 'color'].forEach(k => { const el = $('veh-edit-' + k); if (el) el.addEventListener('change', () => previewVehicleForm('veh-edit')); });
+}
+function previewVehicleForm(prefix) {
+  const box = $(prefix + '-preview'); if (!box || !__vehicleCatalog) return;
+  const f = readVehicleForm(prefix);
+  const b = __vehicleCatalog.brands.find(x => x.brand === f.vehicleBrand);
+  const m = b && b.models.find(x => x.model === f.vehicleModel);
+  const v = { brand: f.vehicleBrand, model: f.vehicleModel, year: f.vehicleYear, color: f.vehicleColor,
+    colorHex: VEHICLE_COLOR_HEX[f.vehicleColor], bodyType: m ? m.bodyType : 'hatch', plate: f.plate };
+  box.innerHTML = vehicleIllustrationSvg(v, { bg: '#171a1f' }) +
+    '<b>' + escHtml(vehicleTitleLabel(v, 'Escolha marca e modelo')) + '</b>';
+}
+async function saveNewVehicle() {
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/vehicles', 'POST', { ...readVehicleForm('veh-new'), activate: true });
+    driver = r.driver; localStorage.setItem('via_novo_driver', JSON.stringify(driver));
+    applyDriver(); toast('Veículo adicionado e ativo!'); openDriverVehicles();
+  } catch (e) { toast(e.message); }
+}
+async function saveEditVehicle(id) {
+  try {
+    const r = id
+      ? await api('/api/drivers/' + driver.id + '/vehicles/' + id, 'POST', readVehicleForm('veh-edit'))
+      : await api('/api/drivers/' + driver.id + '/vehicles', 'POST', { ...readVehicleForm('veh-edit'), activate: true });
+    driver = r.driver; localStorage.setItem('via_novo_driver', JSON.stringify(driver));
+    applyDriver(); toast('Veículo salvo!'); openDriverVehicles();
+  } catch (e) { toast(e.message); }
+}
+async function activateVehicle(id) {
+  try {
+    const r = await api('/api/drivers/' + driver.id + '/vehicles/' + id + '/activate', 'POST', {});
+    driver = r.driver; localStorage.setItem('via_novo_driver', JSON.stringify(driver));
+    applyDriver(); toast('Veículo ativo trocado!'); openDriverVehicles();
+  } catch (e) { toast(e.message); }
+}
+function openManageVehicles() {
+  const vehicles = driver.vehicles || [];
+  drvScreen('<button type="button" class="v16-close" onclick="openDriverVehicles()" aria-label="Voltar">←</button>' +
+    '<h2 class="v16-title">Gerenciar veículos</h2>' +
+    vehicles.map(x => '<div class="veh-other static"><span class="veh-thumb">' + vehicleIllustrationSvg(x, { bg: '#171a1f' }) + '</span>' +
+      '<span class="grow"><b>' + escHtml(vehicleTitleLabel(x)) + '</b><small>' + escHtml(x.plate) + ' · ' + escHtml(x.color || '') +
+      (x.active ? ' · <b>ativo</b>' : '') + '</small></span>' +
+      (x.active ? '' : '<button type="button" class="btn" onclick="activateVehicle(' + x.id + ')">Usar este</button>') +
+      '<button type="button" class="btn" onclick="openEditVehicle(' + x.id + ')">Editar</button></div>').join('') +
+    '<button type="button" class="btn big" onclick="openAddVehicle()">+ Adicionar veículo</button>');
+}
+// Cartão do carro pro passageiro: ilustração na cor + marca/modelo/ano/cor + placa.
+function passengerVehicleCard(d) {
+  const v = (d && d.vehicle) || null;
+  const title = v ? vehicleShortLabel(v, d.carModel) : (d && d.carModel) || '';
+  return '<div class="pax-vehicle-card"><span class="pax-vehicle-art">' +
+    vehicleIllustrationSvg(v || { model: d && d.carModel, bodyType: 'hatch', color: '' }, { bg: '#f3f5f8' }) + '</span>' +
+    '<span class="grow"><b>' + escHtml(title) + (v && v.color ? ' · ' + escHtml(v.color) : '') + '</b>' +
+    '<small>Confira o carro e a placa antes de entrar</small></span>' +
+    '<span class="plate-badge">' + escHtml((v && v.plate) || (d && d.plate) || '') + '</span></div>';
+}

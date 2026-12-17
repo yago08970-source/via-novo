@@ -16,22 +16,21 @@ const sw = readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 
 // ---- carrinho estilo Waze/Google (SVG próprio, detalhado) ----
 check('carSvg existe (desenho próprio)', appJs.includes('function carSvg()'));
-for (const part of ['car-windshield', 'car-glass-reflection', 'car-roof', 'car-stripe', 'car-mirrors',
-  'car-wheels', 'car-headlights', 'car-taillights', 'car-shadow', 'car-glass-canopy', 'car-cone']) {
+for (const part of ['car-windshield', 'car-glass-reflection', 'car-roof', 'car-mirrors',
+  'car-wheels', 'car-headlights', 'car-taillights', 'car-shadow', 'car-glass-canopy', 'car-hood-line', 'car-trunk-line']) {
   check('carrinho tem ' + part, appJs.includes(part));
 }
-check('faixa de LED na frente e lanternas vermelhas atrás',
-  appJs.includes('#fef9c3') && appJs.includes('car-taillights') && appJs.includes('#ef4444'));
-check('faixa verde Via no teto', appJs.includes('car-stripe') && appJs.includes('#16a34a'));
+check('v18 carro branco print: sem faixa verde/cone/LED amarelo',
+  !appJs.includes('car-stripe') && !appJs.includes('car-cone') && !appJs.includes('#fef9c3'));
 check('carro premium sem halo cartoon (v9)', !appJs.includes('car-body-halo') && appJs.includes('car-glass-canopy'));
-check('carrinho ao vivo grande (52px) com cone nav',
-  appJs.includes('makeCarEl(heading || 0, 52, { nav: true })') && styles.includes('.car-live.nav .car-cone'));
-check('carrinhos próximos e frota admin menores (36px)',
-  (appJs.match(/makeCarEl\(d\.heading \|\| 0, 36\)/g) || []).length === 2);
+check('carrinho ao vivo grande (54px) sem cone',
+  appJs.includes('makeCarEl(heading || 0, 54)') && styles.includes('.car-live .car-cone{display:none!important}'));
+check('carrinhos próximos e frota admin menores (40px)',
+  (appJs.match(/makeCarEl\(d\.heading \|\| 0, 40\)/g) || []).length === 2);
 check('fallback Leaflet usa o mesmo carrinho (divIcon com rotação)',
   appJs.includes('function makeCarIcon(') && appJs.includes('L.divIcon') &&
-  (appJs.match(/makeCarIcon\(d\.heading \|\| 0, 36\)/g) || []).length === 2 &&
-  appJs.includes('makeCarIcon(heading || 0, 52, { nav: true })'));
+  (appJs.match(/makeCarIcon\(d\.heading \|\| 0, 40\)/g) || []).length === 2 &&
+  appJs.includes('makeCarIcon(heading || 0, 54)'));
 check('marcador ancora no centro e gira com o mapa',
   appJs.includes("anchor: 'center', rotationAlignment: 'map'") && appJs.includes('iconAnchor: [px / 2, px / 2]'));
 
@@ -82,14 +81,14 @@ check('monocromático: logos pretos, verde só sinal',
   styles.includes('.admin-nav button.active .ic{color:#111}'));
 
 // ---- assets v16 / cache ----
-check('assets versionados v15', indexHtml.includes('/styles.css?v=18') && indexHtml.includes('/app.js?v=18'));
-check('service worker via-v17 com shell v10', sw.includes("const CACHE = 'via-v17'") && sw.includes('/app.js?v=18'));
+check('assets versionados v15', indexHtml.includes('/styles.css?v=20') && indexHtml.includes('/app.js?v=20'));
+check('service worker via-v18 com shell v10', sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
 
 // ---- os 3 apps servem localmente ----
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com assets v16 e barra Para onde', r.status === 200 && t.includes('/app.js?v=18') && t.includes('where-bar'));
+  check(path + ' serve 200 com assets v16 e barra Para onde', r.status === 200 && t.includes('/app.js?v=20') && t.includes('where-bar'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem passwordHash', !ov.includes('passwordHash') && !ov.includes('resetToken'));

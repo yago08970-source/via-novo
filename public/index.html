@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=18">
+<link rel="stylesheet" href="/styles.css?v=20">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -427,7 +427,13 @@
           <div class="row"><label class="grow">Nome completo<input id="d-name" placeholder="Seu nome" autocomplete="name"></label><label class="grow">Telefone<input id="d-phone" placeholder="(15) 99999-9999" inputmode="tel"></label></div>
           <div class="row"><label class="grow">E-mail<input id="d-email" placeholder="voce@email.com" inputmode="email"></label><label class="grow">Senha<input id="d-pass" type="password" placeholder="Sua senha"></label></div>
           <div class="row"><label class="grow">CPF<input id="d-cpf" placeholder="000.000.000-00" inputmode="numeric"></label><label class="grow">CNH<input id="d-cnh" placeholder="Número da CNH" inputmode="numeric"></label></div>
-          <div class="row"><label class="grow">Veículo<input id="d-car" placeholder="Ex.: HB20 branco"></label><label class="grow">Placa<input id="d-plate" placeholder="ABC1D23"></label></div>
+          <div class="veh-form" aria-label="Veículo">
+            <label>Marca<select id="d-veh-brand" aria-label="Marca do veículo"></select></label>
+            <label>Modelo<select id="d-veh-model" aria-label="Modelo do veículo"></select></label>
+            <label>Ano<select id="d-veh-year" aria-label="Ano do veículo"></select></label>
+            <label>Cor<select id="d-veh-color" aria-label="Cor do veículo"></select></label>
+            <label>Placa<input id="d-veh-plate" placeholder="ABC1D23"></label>
+          </div>
           <div class="row"><select id="d-vehicle"><option value="carro">Carro</option><option value="moto">Moto</option></select><input id="d-referral" placeholder="Código de indicação (opcional)"></div>
           <p class="mut">Documentos (foto): CRLV e foto do carro — opcionais no cadastro rápido.</p>
           <button class="btn green big" onclick="registerDriver()">Cadastrar como motorista</button>
@@ -583,6 +589,8 @@
         <h3><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Configurações</h3>
         <div id="drv-v12-account"></div>
         <label class="check"><input id="set-drv-sound" type="checkbox" checked> Som das ofertas</label>
+        <label class="check"><input id="set-drv-ringtone" type="checkbox" checked> Toque de chamada tocando seguido na oferta</label>
+        <label>Volume do toque <input id="set-drv-ring-volume" type="range" min="0" max="100" step="5" value="80"></label>
         <label class="check"><input id="set-drv-voice-alerts" type="checkbox" checked> Avisos falados (nova corrida e navegação)</label>
         <label class="check"><input id="set-drv-voice-commands" type="checkbox" checked> Comandos de voz (aceitar, cheguei, iniciar...)</label>
         <label class="check"><input id="set-large-text-drv" type="checkbox" onchange="saveAccessibility()"> Texto grande</label>
@@ -828,6 +836,6 @@
 <div id="v12-modal-root"></div>
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=18"></script>
+<script src="/app.js?v=20"></script>
 </body>
 </html>

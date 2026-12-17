@@ -18,8 +18,8 @@ const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 const idx = (s, sub) => s.indexOf(sub);
 
 // assets / versão
-check('assets v16 / SW via-v17', html.includes('/app.js?v=18') && html.includes('/styles.css?v=18') &&
-  sw.includes("const CACHE = 'via-v17'") && sw.includes('/app.js?v=18'));
+check('assets v16 / SW via-v18', html.includes('/app.js?v=20') && html.includes('/styles.css?v=20') &&
+  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
 
 // ---------- MOTORISTA: home offline ----------
 check('headline home offline + subtexto (previsão real)',
@@ -49,8 +49,8 @@ check('barra mínima Você está online (sliders + lista)',
 check('puck de seta da própria posição (anel branco, centro preto)',
   appJs.includes('function navPuckSvg()') && appJs.includes('function ensureOwnPuck') &&
   appJs.includes('ensureOwnPuck(lat, lng') && css.includes('.nav-puck{'));
-check('passageiro continua vendo carro branco de cima',
-  appJs.includes('ensureCarMarker(d.lat, d.lng') && appJs.includes('stop-color="#ffffff"'));
+check('v18 passageiro vê carro preto teto branco de cima',
+  appJs.includes('ensureCarMarker(d.lat, d.lng') && appJs.includes('stop-color="#05070a"'));
 
 // ---------- MOTORISTA: oferta ----------
 const offerFn = appJs.slice(idx(appJs, 'function renderDriverOffers'), idx(appJs, 'async function declineOffer'));
@@ -177,10 +177,10 @@ check('ganhos trazem forecast p/ headline/oportunidades',
 
 // health / apps / sem hash
 const health = await api('/api/health');
-check('health 17.0.0', health.ok && health.version === '17.0.0');
+check('health 18.0.0', health.ok && health.version === '19.0.0');
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=18'));
+  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=20'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));

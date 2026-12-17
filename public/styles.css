@@ -1553,3 +1553,69 @@ body.pax-ride-active #pax-chat{display:none!important}
 /* texto solto de ofertas do motorista fora do passageiro */
 body:not(.mode-driver) #drv-offers,body:not(.mode-driver) #drv-active{display:none!important}
 body:not(.mode-passenger) #pax-live{display:none!important}
+
+/* v18 — carro branco do passageiro (print Uber) + sheet localizando */
+.car-live{filter:none}
+.car-live .car-cone{display:none!important}
+#pax-live.map-overlay:has(.searching-sheet){max-height:none;overflow:visible}
+.searching-sheet{background:#fff;border-radius:20px 20px 0 0;padding:10px 22px 18px;
+  box-shadow:0 -6px 30px rgba(0,0,0,.16);text-align:center;color:#111}
+.searching-sheet::before{content:"";display:block;width:44px;height:5px;border-radius:99px;
+  background:#d9d9d9;margin:0 auto 14px}
+.searching-title{font-size:23px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.searching-sub{margin:6px 0 16px;color:#6b7280;font-size:15.5px}
+.searching-progress{height:4px;border-radius:99px;background:#e5e7eb;overflow:hidden;margin:0 -22px 16px}
+.searching-progress span{display:block;height:100%;width:38%;border-radius:99px;background:#276ef1;
+  animation:searching-slide 1.6s ease-in-out infinite}
+@keyframes searching-slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+@media (prefers-reduced-motion:reduce){.searching-progress span{animation:none;width:38%}}
+.searching-details{border:1px solid #e5e7eb;border-radius:16px;padding:16px;text-align:left}
+.searching-details small{display:block;color:#374151;font-size:14px;margin-bottom:4px}
+.searching-details b{display:block;font-size:20px;line-height:1.25;letter-spacing:-.01em}
+.searching-pay{display:inline-flex;align-items:center;gap:6px;margin-top:12px;
+  background:#e7f6ec;color:#137333;font-weight:700;font-size:13.5px;
+  padding:4px 10px;border-radius:8px}
+.searching-pay svg{width:16px;height:16px}
+.searching-cancel{margin-top:12px;width:100%;color:#b3261e}
+
+/* ===== v19: catálogo de veículos / tela Veículos / cartão do passageiro ===== */
+.veh-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.veh-form label{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:600}
+.veh-form select,.veh-form input{width:100%;min-height:48px;border-radius:12px;padding:10px 12px;font-size:16px}
+.veh-toprow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.veh-toprow b{font-size:20px}
+.veh-add{background:#f1f3f6;color:#111;border:0;border-radius:999px;padding:11px 18px;font-size:16px;font-weight:700;cursor:pointer;min-height:48px}
+.veh-hero{background:#171a1f;border-radius:20px;overflow:hidden;margin:8px 0 16px}
+.veh-hero.small{margin:0 0 10px}
+.vehicle-illustration{display:block;width:100%;height:auto}
+.veh-main{display:flex;align-items:flex-start;gap:12px}
+.veh-title{font-size:32px;line-height:1.08;margin:0 0 6px;letter-spacing:-.02em}
+.veh-plate{font-size:19px;color:#cfd3d8;letter-spacing:.06em}
+.veh-services{font-size:17px;color:#e8ebef;margin-top:4px}
+.veh-dots{background:#24272e;color:#fff;border:0;border-radius:14px;width:52px;height:52px;font-size:24px;cursor:pointer;flex:none}
+.veh-manage{width:100%;min-height:60px;margin:20px 0 8px;background:#24272e;color:#fff;border:0;border-radius:16px;font-size:18px;font-weight:700;cursor:pointer}
+.veh-other{display:flex;align-items:center;gap:14px;width:100%;background:#1d2026;color:#fff;border:1px solid #333842;border-radius:16px;padding:10px 14px;margin:8px 0;text-align:left;cursor:pointer}
+.veh-other.static{cursor:default}
+.veh-other b{display:block;font-size:17px}
+.veh-other small{color:#b9c0ca}
+.veh-thumb{display:block;width:118px;flex:none;border-radius:12px;overflow:hidden;background:#171a1f}
+.v16-vehicle-row .veh-thumb{width:96px}
+.veh-opportunity{background:#075e63;color:#fff;border-radius:20px;padding:22px;margin:22px 0}
+.veh-opportunity b{font-size:25px;line-height:1.15;display:block}
+.veh-opportunity p{font-size:17px;line-height:1.4;color:#dff4f4}
+.veh-saiba{background:none;border:0;color:#fff;font-size:17px;font-weight:700;cursor:pointer;padding:6px 0;min-height:44px}
+.veh-preview{background:#171a1f;border-radius:18px;overflow:hidden;margin:12px 0;padding-bottom:12px;text-align:center}
+.veh-preview b{display:block;color:#fff;font-size:19px;margin-top:4px}
+.pax-vehicle-card{display:flex;align-items:center;gap:12px;background:#f3f5f8;border-radius:16px;padding:10px 12px;margin:10px 0}
+.pax-vehicle-art{display:block;width:132px;flex:none;border-radius:12px;overflow:hidden;background:#f3f5f8}
+.pax-vehicle-card b{display:block;font-size:16px;color:#111}
+.pax-vehicle-card small{display:block;color:#5b6470;margin-top:2px}
+.pax-vehicle-card .plate-badge{flex:none}
+body.driver-mode .pax-vehicle-card{background:#24272e}
+body.driver-mode .pax-vehicle-card b{color:#fff}
+@media (max-width:430px){
+  .veh-form{grid-template-columns:1fr 1fr}
+  .veh-title{font-size:27px}
+  .pax-vehicle-art{width:104px}
+  .veh-thumb{width:92px}
+}

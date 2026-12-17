@@ -42,14 +42,14 @@ check('banner de manobra no topo + velocímetro',
 
 // 2. CARRO PREMIUM: gradientes, canopy, LED, sem halo/anel
 for (const part of ['car-body', 'car-glass-canopy', 'car-glass-reflection', 'car-wheels',
-                    'car-headlights', 'car-taillights', 'car-mirrors', 'car-shadow', 'car-shine']) {
+                    'car-headlights', 'car-taillights', 'car-mirrors', 'car-shadow', 'car-roof']) {
   check('carro premium tem ' + part, appJs.includes(part));
 }
-check('carro com gradiente metálico grafite', appJs.includes('linearGradient') && appJs.includes('#4b5563'));
+check('v18 carro preto brilhante teto branco', appJs.includes('linearGradient') && appJs.includes('stop-color="#05070a"') && appJs.includes('fill="#ffffff" stroke="#d4dbe6"'));
 check('sem halo cartoon e sem anel pulsante', !appJs.includes('car-body-halo') && !appJs.includes('car-live-ring'));
-check('carro ao vivo 52px, próximos/admin 36px',
-  appJs.includes('makeCarEl(heading || 0, 52, { nav: true })') &&
-  (appJs.match(/makeCarEl\(d\.heading \|\| 0, 36\)/g) || []).length === 2);
+check('v18 carro ao vivo 54px, próximos/admin 40px',
+  appJs.includes('makeCarEl(heading || 0, 54)') &&
+  (appJs.match(/makeCarEl\(d\.heading \|\| 0, 40\)/g) || []).length === 2);
 
 // 3. VOZ: parser PT-BR (extraído e executado de verdade)
 const fnMatch = appJs.match(/function normalizeVoice[\s\S]*?\n}\nfunction parseVoiceCommand[\s\S]*?\n}\n/);
@@ -184,8 +184,8 @@ let ops = await api('/api/admin/operations');
 check('operações incluem o resumo v9', !!ops.summary && !!ops.summary.summaryText);
 
 // 11. assets / apps / vazamento
-check('assets v16 / SW via-v17', indexHtml.includes('/app.js?v=18') && indexHtml.includes('/styles.css?v=18') &&
-  sw.includes("const CACHE = 'via-v17'") && sw.includes('/app.js?v=18'));
+check('assets v16 / SW via-v18', indexHtml.includes('/app.js?v=20') && indexHtml.includes('/styles.css?v=20') &&
+  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   check(path + ' serve 200', r.status === 200);
