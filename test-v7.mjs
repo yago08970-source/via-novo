@@ -82,14 +82,14 @@ check('monocromático: logos pretos, verde só sinal',
   styles.includes('.admin-nav button.active .ic{color:#111}'));
 
 // ---- assets v16 / cache ----
-check('assets versionados v15', indexHtml.includes('/styles.css?v=17') && indexHtml.includes('/app.js?v=17'));
-check('service worker via-v16 com shell v10', sw.includes("const CACHE = 'via-v16'") && sw.includes('/app.js?v=17'));
+check('assets versionados v15', indexHtml.includes('/styles.css?v=18') && indexHtml.includes('/app.js?v=18'));
+check('service worker via-v17 com shell v10', sw.includes("const CACHE = 'via-v17'") && sw.includes('/app.js?v=18'));
 
 // ---- os 3 apps servem localmente ----
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com assets v16 e barra Para onde', r.status === 200 && t.includes('/app.js?v=17') && t.includes('where-bar'));
+  check(path + ' serve 200 com assets v16 e barra Para onde', r.status === 200 && t.includes('/app.js?v=18') && t.includes('where-bar'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem passwordHash', !ov.includes('passwordHash') && !ov.includes('resetToken'));

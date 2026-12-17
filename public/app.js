@@ -593,6 +593,9 @@ function initMap() {
   armMapLoadWatchdog();
   map.on('dragstart', () => { if (followCar && rideId) { followCar = false; updateFollowBtn(); } });
   map.on('click', e => {
+    // v17: motorista/admin não marcam ponto tocando no mapa — sem linha
+    // tracejada fora de oferta/corrida ativa. Só passageiro marca origem/destino.
+    if (appMode !== 'passenger') return;
     const { lat, lng } = e.lngLat;
     if (!from) setFrom(lat, lng, 'Ponto no mapa');
     else setTo(lat, lng, 'Ponto no mapa');
@@ -677,6 +680,7 @@ function initLeafletFallback() {
     map = L.map('map').setView(BOITUVA, 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     map.on('click', e => {
+      if (appMode !== 'passenger') return; // v17: idem MapLibre
       if (!from) setFrom(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
       else setTo(e.latlng.lat, e.latlng.lng, 'Ponto no mapa');
     });
@@ -1039,6 +1043,10 @@ function selectCategory(id, name) {
   if (b) b.textContent = 'Escolher Via ' + name;
 }
 async function showCategories() {
+  // v17: nova busca nunca herda cartão/alerta da corrida anterior.
+  clearLiveOverlay();
+  if ($('pax-status')) $('pax-status').innerHTML = '';
+  if ($('pax-code')) $('pax-code').classList.add('hidden');
   // v15: Ver preços nunca morre — resolve destino digitado e origem vazia.
   if (!to) {
     const q = $('dest-input') ? $('dest-input').value.trim() : '';
@@ -1126,6 +1134,27 @@ async function requestRide(categoryId) {
     toast('Corrida pedida! Aguardando o motorista.');
   } catch (e) { toast(e.message); }
 }
+// v17: estado terminal não vaza pra próxima busca (print do usuário:
+// cartão "Motorista Teste • HB20" + alerta grudados no Escolher viagem).
+function clearLiveOverlay() {
+  const box = $('pax-live');
+  if (box) { box.innerHTML = ''; box.classList.remove('map-overlay', 'pax-overlay', 'expanded', 'collapsed'); }
+  document.body.classList.remove('has-live-overlay', 'pax-ride-active');
+  hideCarMarker(); hideNavBanner();
+}
+function clearPassengerRideState() {
+  clearLiveOverlay();
+  if ($('pax-status')) $('pax-status').innerHTML = '';
+  if ($('pax-code')) $('pax-code').classList.add('hidden');
+  if ($('pax-chat')) $('pax-chat').classList.add('hidden');
+  if ($('category-picker')) $('category-picker').classList.add('hidden');
+  if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden');
+  clearRouteData();
+  setRideId(null);
+  __paxStage = 'home';
+  updateV14Chrome();
+  window.scrollTo(0, 0);
+}
 async function cancelRide() {
   if (!rideId) return;
   const fee = overview && overview.settings ? overview.settings.cancelFeeCents : 500;
@@ -1134,7 +1163,7 @@ async function cancelRide() {
   try {
     const r = await api(`/api/rides/${rideId}/cancel`, 'POST', { by: 'passageiro' });
     $('pax-status').innerHTML = '<p class="mut">Corrida cancelada.' + (r.cancelFeeCents ? ' Taxa cobrada: ' + BRL(r.cancelFeeCents) + '.' : ' Sem taxa.') + '</p>';
-    $('pax-live').innerHTML = ''; $('pax-live').classList.remove('map-overlay', 'pax-overlay', 'expanded', 'collapsed'); document.body.classList.remove('has-live-overlay'); setRideId(null); hideCarMarker(); clearRouteData(); hideNavBanner();
+    clearPassengerRideState();
   } catch (e) { toast(e.message); }
 }
 async function acceptOffer(offerId) {
@@ -1169,15 +1198,25 @@ function renderPassengerRide(data) {
       <input id="rate-comment" placeholder="Comentário (opcional)">
       <div class="row">${[1, 2, 3, 4, 5].map(s => `<button class="btn" onclick="rateRide(${ride.id},'passenger',${s})">${s} de 5</button>`).join('')}</div>
       <div class="row tip-row"><span>Gorjeta:</span>${[200,500,1000].map(v=>`<button class="btn green" onclick="tipRide(${ride.id},${v})">${BRL(v)}</button>`).join('')}</div></div>`;
-    $('pax-chat').classList.add('hidden'); $('pax-live').innerHTML = ''; hideCarMarker();
+    $('pax-chat').classList.add('hidden'); if ($('pax-code')) $('pax-code').classList.add('hidden'); clearLiveOverlay(); clearRouteData();
   }
-  if (ride.status === 'cancelled') html += '<p class="mut">Corrida cancelada.</p>';
+  if (ride.status === 'cancelled') {
+    html += '<p class="mut">Corrida cancelada.</p>';
+    clearLiveOverlay(); clearRouteData();
+    if ($('pax-code')) $('pax-code').classList.add('hidden');
+    if ($('pax-chat')) $('pax-chat').classList.add('hidden');
+    if (rideId === ride.id) setRideId(null);
+  }
   box.innerHTML = html;
 }
 async function rateRide(id, r, stars) {
   const tags = [...document.querySelectorAll('.rate-tag:checked')].map(x => x.value);
   const comment = $('rate-comment') ? $('rate-comment').value.trim() : '';
-  try { await api(`/api/rides/${id}/rate`, 'POST', { role: r, stars, tags, comment }); toast('Obrigado pela avaliação!'); } catch (e) { toast(e.message); }
+  try {
+    await api(`/api/rides/${id}/rate`, 'POST', { role: r, stars, tags, comment });
+    toast('Obrigado pela avaliação!');
+    if (r === 'passenger') clearPassengerRideState();
+  } catch (e) { toast(e.message); }
 }
 
 // ---- v13: modo prático (helpers de superfície calma) ----
@@ -1312,7 +1351,7 @@ function renderDriverOffers(offers) {
   __hasOffer = offers.length > 0;
   document.body.classList.toggle('has-offer', __hasOffer);
   if (!offers.length) {
-    box.innerHTML = '<p class="mut calm-empty">' + (driver && driver.online ? 'Você está online. Aguardando corridas…' : 'Fique online para receber corridas.') + '</p>';
+    box.innerHTML = '' ;
     updateV14Chrome(); return;
   }
   box.innerHTML = offers.map(o => {
@@ -1337,8 +1376,8 @@ function renderDriverOffers(offers) {
       <div class="offer-chips">${ratingChip}${verifiedChip}${bonusChip}${payChip}</div>
       <div class="offer-divider"></div>
       <div class="offer-timeline">
-        <div class="offer-leg"><span class="leg-dot pickup"></span><span class="offer-leg-text"><b>${o.pickupMin != null ? o.pickupMin + ' min' : 'Embarque'}${o.pickupKm != null ? ' (' + String(o.pickupKm).replace('.', ',') + ' km)' : ''}</b><small>${escHtml(o.fromLabel || '')}</small></span></div>
-        <div class="offer-leg"><span class="leg-dot dest"></span><span class="offer-leg-text"><b>${o.durationMin} minutos (${String(o.distanceKm).replace('.', ',')} km)</b><small>${escHtml(o.toLabel || '')}</small></span></div>
+        <div class="offer-leg"><span class="leg-dot pickup"></span><span class="offer-leg-text"><b>${o.pickupMin != null ? o.pickupMin + ' min' : 'Embarque'}${o.pickupKm != null ? ' (' + Number(o.pickupKm).toFixed(1).replace('.', ',') + ' km)' : ''}</b><small>${escHtml(o.fromLabel || '')}</small></span></div>
+        <div class="offer-leg"><span class="leg-dot dest"></span><span class="offer-leg-text"><b>${o.durationMin} minutos (${Number(o.distanceKm).toFixed(1).replace('.', ',')} km)</b><small>${escHtml(o.toLabel || '')}</small></span></div>
       </div>
       <div class="offer-meta">${escHtml(o.passengerName || 'Passageiro')}${o.assistanceFlag ? ' • ' + escHtml(o.assistanceFlag) : ''}${o.safetyMode ? ' • <b>Modo seguro</b>' : ''}${o.entranceNote ? ' • Entrada: ' + escHtml(o.entranceNote) : ''}</div>
       ${o.safetyNote ? '<div class="offer-safety-note"><b>Nota preventiva de segurança:</b> ' + escHtml(o.safetyNote) + '</div>' : ''}
@@ -1398,7 +1437,10 @@ async function completeRide() {
   if (!rideId) return;
   try {
     const { driver: d } = await api(`/api/rides/${rideId}/complete`, 'POST', { idempotencyKey: idemKey('complete'), lat: myPos ? myPos.lat : null, lng: myPos ? myPos.lng : null });
-    driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d)); applyDriver();
+    driver = d; localStorage.setItem('via_novo_driver', JSON.stringify(d));
+    clearRouteData(); hideNavBanner(); setRideId(null);
+    if ($('drv-live-eta')) $('drv-live-eta').innerHTML = '';
+    applyDriver(); poll();
     toast('Viagem concluída — valor abatido do seu crédito.');
   } catch (e) { toast(e.message); }
 }
@@ -1830,6 +1872,13 @@ function timelineHtml(ride) {
 }
 function renderLive(live) {
   lastLive = live;
+  // v17: corrida encerrada/cancelada não redesenha cartão nem alerta.
+  if (live && live.ride && ['completed', 'cancelled'].includes(live.ride.status)) {
+    clearRouteData(); hideNavBanner();
+    if (role === 'passenger') clearLiveOverlay();
+    if (role === 'driver' && $('drv-live-eta')) $('drv-live-eta').innerHTML = '';
+    return;
+  }
   const d = live.driver;
   drawLiveRoutes(live); // linha tracejada + rota da viagem, mesmo sem GPS do carro
   if (d && d.lat != null) {
@@ -1859,13 +1908,13 @@ function renderLive(live) {
   updateNavBanner(live);
   if (role === 'passenger') {
     const searching = live.ride.state === 'searching'
-      ? `<div class="searching-card"><div class="searching-pulse"></div><div><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p></div></div>` : '';
+      ? `<div class="searching-card"><div class="searching-pulse"></div><div class="grow"><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p><button type="button" class="btn red" onclick="cancelRide()">Cancelar corrida</button></div></div>` : '';
     // v9: barra compacta (mapa livre); detalhes só expandindo pela alça.
     const compactLine = d ? `${d.name} • ${d.carModel} • <b>${d.plate}</b>` : 'Aguardando motorista';
     const codeHtml = live.ride.boardingCode && ['accepted', 'arrived'].includes(live.ride.status)
       ? `<div class="live-boarding-code"><small>Código de embarque</small><b>${escHtml(live.ride.boardingCode)}</b><span>Passe ao motorista para começar</span></div>` : '';
     const html = searching || ((etaBig || driverCard)
-      ? `<div class="card live-card"><button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('passenger')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button><div class="pax-compact"><div class="pax-compact-main">${etaBig}<div class="pax-compact-line">${compactLine}</div></div></div>${codeHtml}<div class="ride-details">${waitingHtml}${driverCard}${progress}${safetyHtml}</div></div>` : '');
+      ? `<div class="card live-card"><button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('passenger')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button><div class="pax-compact"><div class="pax-compact-main">${etaBig}<div class="pax-compact-line">${compactLine}</div></div></div>${codeHtml}<div class="ride-details">${waitingHtml}${driverCard}${progress}${safetyHtml}${['accepted','arrived'].includes(live.ride.status) ? '<button type="button" class="btn red" onclick="cancelRide()">Cancelar corrida</button>' : ''}</div></div>` : '');
     const box = $('pax-live');
     const wasExpanded = box.classList.contains('expanded');
     box.innerHTML = html;
@@ -2704,7 +2753,7 @@ function hideNavBanner() {
 }
 function updateNavBanner(live) {
   const b = $('nav-banner'), sp = $('speedometer');
-  if (!b || !live || !live.navigation || !live.navigation.nextStep ||
+  if (role !== 'driver' || !b || !live || !live.navigation || !live.navigation.nextStep ||
       !['enroute','arriving','arrived','in_progress'].includes(live.ride.state)) {
     if (b) b.classList.add('hidden');
     if (sp && role !== 'driver') sp.classList.add('hidden');
@@ -3124,7 +3173,7 @@ async function downloadAdminBackup(format){try{
 }catch(e){toast(e.message);}}
 
 // ---- splash + onboarding + injeção de UI v10 ----
-function viaOnboarding(){const key='via_onboarded_'+(appMode||'entry');
+function viaOnboarding(){if(appMode!=='driver'&&appMode!=='passenger')return;const key='via_onboarded_'+appMode;
   if(localStorage.getItem(key))return;
   // Quem já está trabalhando (online ou em corrida) nunca fica preso no onboarding.
   if((driver&&driver.online)||rideId){localStorage.setItem(key,'1');return;}
@@ -4261,7 +4310,7 @@ async function renderPaxAccountV16(){
       (sc ? sc.items.filter(i=>!i.done).map(i=>i.label).join(', ') || 'Tudo certo por aqui' : 'Confira seus itens de segurança') +
       '</small></span><span class="pax-ring" style="--pct:' + ringPct + '"><b>' + (sc ? sc.done + '/' + sc.total : '--') + '</b></span></button>' +
     '<div class="pax-card static"><span class="grow"><b>Redução estimada de CO₂</b><small>' +
-      (s && s.co2.rides ? s.co2.savedKg + ' kg evitados em ' + s.co2.rides + ' viagens (' + s.co2.km + ' km) — estimativa' : 'Suas viagens com menor emissão aparecem aqui') +
+      (s && s.co2.rides ? s.co2.savedKg + ' kg evitados em ' + s.co2.rides + (s.co2.rides===1?' viagem (':' viagens (') + s.co2.km + ' km) — estimativa' : 'Suas viagens com menor emissão aparecem aqui') +
       '</small></span>' + icon('trend') + '</div>' +
     '<button type="button" class="pax-card" onclick="shareReferral()"><span class="grow"><b>Traga amigos para o Via</b><small>Indique com o código ' +
       escHtml((s && s.referralCode) || passenger.referralCode || '—') + ' e vocês ganham cupom de R$ 5</small></span>' + icon('megaphone') + '</button>' +
@@ -4279,6 +4328,6 @@ async function renderPaxAccountV16(){
       row('pin','Gerenciar conta do Via','','scrollToHeading(\'Configurações\')') +
       row('info','Jurídico','','showPaxTab(\'help\')') +
     '</nav>' +
-    '<p class="pax-version">Via v16.0.0</p>';
+    '<p class="pax-version">Via v17.0.0</p>';
 }
 function openPaxInfo(title, text){ toast(title + ': ' + text); }

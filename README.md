@@ -632,3 +632,31 @@ Linhas sem serviço externo abrem tela honesta simples.
 Assets `v17`, service worker `via-v16`, versão `16.0.0`,
 teste `test-v16.mjs` (25 checks; total 602 PASS — v8 batch é flake de timing
 pré-existente, 34/34 ao repetir).
+
+## v17 — caça a bugs com teste visual real (Chrome headless)
+
+Simulação E2E andando no mapa (passageiro + motorista em duas páginas
+headless 390×844, GPS simulado ao longo da rota) com screenshots em
+`qa-v17/` (não vai no push). Bugs achados e corrigidos:
+
+- **Cartão de corrida antiga grudado** no Escolher viagem (print do
+  usuário): `pollLive` redesenhava cartão/alerta de corrida
+  concluída/cancelada e `rideId` nunca limpava. Agora estado terminal
+  limpa overlay/código/chat/rota, avaliar volta pra home limpa e nova
+  busca nunca herda resíduo (`clearPassengerRideState`).
+- **Clique no mapa do motorista sem corrida** desenhava linha: toque só
+  marca origem/destino no passageiro; tracejada só com oferta/corrida.
+- Onboarding do motorista com título/Pular brancos no branco; categorias
+  desalinhadas; chat espiando sob o cartão; "Nenhuma oferta" vazando no
+  passageiro; banner de navegação só no motorista.
+- Revisão final dos screenshots: onboarding não aparece mais no
+  admin/entrada (só motorista/passageiro), ícone Viagem e arte Via
+  Conforto sem corte, texto solto "Fique online…" fora do Menu, km da
+  oferta com 1 casa (1,1 km) e plural de CO₂. Simulação completa OK:
+  pede → oferta → aceita → GPS andando (ETA 3 min/1,6 km) → cheguei →
+  código → viagem andando (chegada 2 min) → finaliza → avalia 5 → home
+  limpa → nova busca sem cartão velho → cancelamento limpo.
+  **626 testes PASS, 0 FAIL** (602 antigos + 24 em `test-v17.mjs`).
+
+Assets `v18`, service worker `via-v17`, versão `17.0.0`, teste
+`test-v17.mjs`.

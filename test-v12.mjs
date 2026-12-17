@@ -18,7 +18,7 @@ const tinyJpeg = Buffer.from([0xff,0xd8,0xff,0xe0,0,16,74,70,73,70,0,1,1,0,0,1,0
 const photo = { dataBase64: tinyJpeg, mimeType: 'image/jpeg' };
 
 // estático cliente
-check('assets v16 / SW via-v16', indexHtml.includes('/app.js?v=17') && sw.includes("const CACHE = 'via-v16'"));
+check('assets v16 / SW via-v17', indexHtml.includes('/app.js?v=18') && sw.includes("const CACHE = 'via-v17'"));
 check('clima no passageiro e motorista', indexHtml.includes('pax-weather') && indexHtml.includes('drv-weather') && appJs.includes('/api/weather'));
 check('impacto: DeviceMotion + modal Você está bem', appJs.includes('devicemotion') && appJs.includes('Você está bem') && appJs.includes('detectCrashImpact'));
 check('fadiga/pausa/auto-checagem no cliente', appJs.includes('/fatigue') && appJs.includes('/break') && appJs.includes('fatigue-check'));
@@ -152,10 +152,10 @@ check('ganhos com fadiga/manutenção/lucro/clima', earn.status === 200 && !!ear
 
 // health / apps / sem hash
 const health = await api('/api/health');
-check('health 16.0.0', health.ok && health.version === '16.0.0');
+check('health 17.0.0', health.ok && health.version === '17.0.0');
 for (const path of ['/passageiro','/motorista','/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=17'));
+  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=18'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token/clima cru', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash') && !ov.includes('weatherJson'));

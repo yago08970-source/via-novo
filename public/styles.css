@@ -1311,9 +1311,10 @@ body.pax-home #pax-recents:empty{display:none}
 .for-you-circle{width:min(76px,19vw);height:min(76px,19vw);border-radius:50%;background:#f3f3f3;
   display:flex;align-items:center;justify-content:center;color:#111;overflow:hidden}
 .for-you-circle .ic{width:34px;height:34px}
-.for-you-circle.car::after{content:"";width:78%;height:52%;
-  background:linear-gradient(180deg,#fff 55%,#dfe5ec);border:1.5px solid #cfd6df;
-  border-radius:40% 46% 18% 18%/70% 76% 22% 22%;box-shadow:inset 0 10px 0 #1f2937}
+.for-you-circle.car::after{content:"";width:64%;height:34%;margin-top:14%;
+  background:linear-gradient(180deg,#1f2937 0 38%,#fff 38% 100%);border:1.5px solid #9aa7b5;
+  border-radius:46% 46% 14% 14%/88% 88% 14% 14%;
+  box-shadow:-13px 13px 0 -7px #111,13px 13px 0 -7px #111}
 .comfort-row{display:grid;grid-template-columns:1.35fr 1fr;gap:14px}
 .comfort-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px;background:none;border:0;
   cursor:pointer;font-family:var(--font);text-align:left;padding:0;color:#111;min-width:0}
@@ -1321,9 +1322,10 @@ body.pax-home #pax-recents:empty{display:none}
 .art-rated{background:linear-gradient(135deg,#232a33,#11161c);color:#fbbf24}
 .art-rated svg{width:52px;height:52px}
 .art-car{background:linear-gradient(135deg,#7db4e8,#2f6fb4);position:relative;overflow:hidden}
-.art-car::after{content:"";position:absolute;right:-12%;bottom:16%;width:78%;height:44%;
-  background:linear-gradient(180deg,#fff 52%,#dbe4ee);border-radius:38% 44% 16% 16%/72% 78% 20% 20%;
-  box-shadow:inset 0 14px 0 #1f2937}
+.art-car::after{content:"";position:absolute;left:16%;bottom:26%;width:68%;height:34%;
+  background:linear-gradient(180deg,#1f2937 0 40%,#fff 40% 100%);border:1.5px solid #c7d2df;
+  border-radius:44% 44% 12% 12%/86% 86% 12% 12%;
+  box-shadow:-34px 17px 0 -11px #111,34px 17px 0 -11px #111}
 .comfort-card b{font-size:17px;font-weight:800}
 .comfort-card small{color:#6b6b6b;font-size:14px;line-height:1.4}
 /* Nav flutuante do passageiro */
@@ -1533,3 +1535,21 @@ body.mode-driver .nav-banner{top:calc(10px + env(safe-area-inset-top))}
 .pax-novo{background:#276ef1;color:#fff;font-weight:700;font-size:14px;padding:6px 14px;border-radius:8px;flex:none}
 .pax-version{color:#8a8a8a;font-size:15px;padding:18px 2px 90px}
 @media (max-width:380px){.drv-menu-big button{font-size:34px}.v16-stat b{font-size:34px}.pax-conta-name{font-size:32px}}
+
+/* ===== v17: caça a bugs (screenshots reais) ===== */
+/* onboarding: título/Pular invisíveis no tema escuro do motorista */
+.onboard-card{color:#111}
+.onboard-card h2{color:#111}
+.onboard-card .btn.ghost{color:#111;border-color:#ccc;background:#fff}
+/* categorias: texto à esquerda, detalhamento legível */
+.cat-row{text-align:left;align-items:flex-start}
+.cat-main{text-align:left;flex:1;min-width:0}
+.cat-name{justify-content:flex-start}
+.cat-row .price-breakdown{max-width:none;width:100%}
+.price-breakdown .pb-row span:first-child{white-space:nowrap}
+.cat-desc{white-space:normal}
+/* chat não espia embaixo do cartão ao vivo */
+body.pax-ride-active #pax-chat{display:none!important}
+/* texto solto de ofertas do motorista fora do passageiro */
+body:not(.mode-driver) #drv-offers,body:not(.mode-driver) #drv-active{display:none!important}
+body:not(.mode-passenger) #pax-live{display:none!important}
