@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Via — acompanhar viagem ao vivo</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111;background:#eef1f4}
+  #map{position:fixed;inset:0}
+  .topbar{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;z-index:5;background:#111;color:#fff;
+    border-radius:999px;padding:8px 16px 8px 12px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;
+    box-shadow:0 4px 16px rgba(0,0,0,.25)}
+  .topbar .vlogo{background:#16a34a;color:#fff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font-size:14px}
+  .topbar small{font-weight:500;color:#c9d4ce}
+  #recenter{position:fixed;right:14px;bottom:calc(46dvh + 14px);z-index:5;width:48px;height:48px;border-radius:50%;
+    border:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.28);display:grid;place-items:center;cursor:pointer}
+  #recenter svg{width:24px;height:24px}
+  #recenter.following{background:#111}
+  #recenter.following svg *{stroke:#fff;fill:#fff}
+  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-radius:20px 20px 0 0;
+    box-shadow:0 -6px 30px rgba(0,0,0,.22);padding:10px 20px calc(18px + env(safe-area-inset-bottom));
+    max-height:52dvh;overflow:auto}
+  .grab{width:40px;height:4px;border-radius:99px;background:#d7dce2;margin:2px auto 12px}
+  .state-title{font-size:24px;font-weight:800;letter-spacing:-.02em;margin:0}
+  .eta-line{display:flex;align-items:baseline;gap:10px;margin-top:4px;flex-wrap:wrap}
+  .eta-big{font-size:34px;font-weight:800;letter-spacing:-.02em}
+  .eta-sub{color:#5b6572;font-size:15px;font-weight:600}
+  .progress{height:5px;border-radius:99px;background:#e6eaef;margin:14px 0 4px;overflow:hidden}
+  .progress span{display:block;height:100%;background:#276ef1;border-radius:99px;transition:width .8s ease}
+  .driver-row{display:flex;align-items:center;gap:12px;margin-top:14px}
+  .avatar{width:52px;height:52px;border-radius:50%;background:#111;color:#fff;display:grid;place-items:center;
+    font-weight:800;font-size:18px;overflow:hidden;flex:0 0 auto}
+  .avatar img{width:100%;height:100%;object-fit:cover}
+  .driver-main{flex:1;min-width:0}
+  .driver-name{font-weight:800;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .driver-sub{color:#5b6572;font-size:14px;font-weight:600}
+  .plate{border:2px solid #111;border-radius:8px;padding:4px 10px;font-weight:800;font-size:17px;letter-spacing:.06em;white-space:nowrap}
+  .vehicle-row{display:flex;align-items:center;gap:12px;margin-top:12px;background:#f3f5f8;border-radius:14px;padding:8px 12px}
+  .vehicle-art{width:104px;flex:0 0 auto}
+  .vehicle-art svg{width:100%;height:auto;display:block}
+  .vehicle-art img{width:100%;border-radius:10px;display:block}
+  .vehicle-main{flex:1;min-width:0}
+  .vehicle-title{font-weight:800;font-size:16px}
+  .vehicle-sub{color:#5b6572;font-size:13px;font-weight:600}
+  .route{margin-top:16px;display:grid;grid-template-columns:18px 1fr;column-gap:10px;row-gap:2px;align-items:start}
+  .dot{width:11px;height:11px;border-radius:50%;background:#16a34a;margin:4px auto 0}
+  .sq{width:11px;height:11px;background:#111;margin:4px auto 0}
+  .route-line{width:2px;height:22px;background:#c9d2dc;margin:2px auto}
+  .addr{font-size:15px;font-weight:600;line-height:1.3}
+  .addr small{display:block;color:#5b6572;font-weight:600;font-size:13px}
+  .meta-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .chip{background:#eef7f0;color:#137333;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700}
+  .chip.gray{background:#eef1f4;color:#3c4654}
+  .expired-note{margin-top:12px;background:#fff7e6;border:1px solid #f2d492;color:#7a5a12;border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600}
+  .car-marker{width:54px;height:54px;pointer-events:none}
+  .car-marker .inner{width:100%;height:100%;transition:transform .6s linear;will-change:transform}
+  .pin-pickup{width:16px;height:16px;border-radius:50%;background:#16a34a;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+  .pin-dest{width:16px;height:16px;background:#111;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+  @media (min-width:720px){.sheet{left:auto;right:18px;bottom:18px;width:420px;border-radius:20px;max-height:calc(100dvh - 36px)}
+    #recenter{bottom:18px;right:456px}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Mapa da viagem"></div>
+<div class="topbar"><span class="vlogo">V</span>Via <small>viagem ao vivo</small></div>
+<button id="recenter" class="following" type="button" aria-label="Seguir o carro" title="Seguir o carro">
+  <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.2" fill="#111"/><circle cx="12" cy="12" r="7.5" stroke="#111" stroke-width="2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="#111" stroke-width="2" stroke-linecap="round"/></svg>
+</button>
+<section class="sheet" aria-live="polite">
+  <div class="grab"></div>
+  <h1 class="state-title" id="state-title">Localizando o motorista parceiro</h1>
+  <div class="eta-line"><span class="eta-big" id="eta-big">—</span><span class="eta-sub" id="eta-sub">Teremos mais informações em breve</span></div>
+  <div class="progress" id="progress-wrap"><span id="progress-bar" style="width:8%"></span></div>
+  <div id="driver-box"></div>
+  <div class="route">
+    <span class="dot"></span><div class="addr"><small>Embarque</small><span id="from-label">—</span></div>
+    <span class="route-line"></span><span></span>
+    <span class="sq"></span><div class="addr"><small>Destino</small><span id="to-label">—</span></div>
+  </div>
+  <div class="meta-row" id="meta-row"></div>
+  <div id="expired-box"></div>
+</section>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+'use strict';
+var SHARE_CODE = '__SHARE_CODE__';
+var TITLES = {
+  searching: 'Localizando o motorista parceiro',
+  enroute: 'Motorista a caminho',
+  arriving: 'Motorista chegando',
+  arrived: 'Motorista chegou',
+  in_progress: 'Em viagem',
+  completed: 'Viagem concluída',
+  cancelled: 'Viagem cancelada'
+};
+var PAYMENTS = { pix: 'Pix', cash: 'Dinheiro', card: 'Cartão', dinheiro: 'Dinheiro', cartao: 'Cartão', balance: 'Saldo Via' };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+  return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function brl(cents) { return 'R$ ' + (Number(cents || 0) / 100).toFixed(2).replace('.', ','); }
+function initials(name) { return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase() || '?'; }
+function hhmm(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+// Mesmo carro do passageiro (v18): preto com teto branco, visto de cima.
+function carSvg() {
+  return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-label="Carro do motorista" role="img">'
+    + '<defs><linearGradient id="trk-body" x1="0" y1="0" x2="1" y2="0">'
+    + '<stop offset="0" stop-color="#05070a"/><stop offset=".18" stop-color="#2b333f"/>'
+    + '<stop offset=".5" stop-color="#0b0f16"/><stop offset=".82" stop-color="#232c38"/>'
+    + '<stop offset="1" stop-color="#04060a"/></linearGradient>'
+    + '<linearGradient id="trk-glass" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="#3a4450"/><stop offset=".4" stop-color="#05080c"/>'
+    + '<stop offset="1" stop-color="#141c26"/></linearGradient>'
+    + '<filter id="trk-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter></defs>'
+    + '<ellipse class="car-shadow" cx="33.5" cy="36" rx="14" ry="25.5" fill="#1a2433" opacity=".26" filter="url(#trk-blur)"/>'
+    + '<g fill="#11151b"><rect x="16.4" y="13.5" width="4.7" height="10" rx="2.2"/><rect x="42.9" y="13.5" width="4.7" height="10" rx="2.2"/>'
+    + '<rect x="16.4" y="42.5" width="4.7" height="10" rx="2.2"/><rect x="42.9" y="42.5" width="4.7" height="10" rx="2.2"/></g>'
+    + '<path class="car-body" d="M32 3.4 C37.8 3.4 41.9 6.4 43.9 11.8 C45.5 16.2 46 20.8 46.3 26.5 L46.7 44.8 C46.8 52.8 43.5 58.2 37.6 59.2 L26.4 59.2 C20.5 58.2 17.2 52.8 17.3 44.8 L17.7 26.5 C18 20.8 18.5 16.2 20.1 11.8 C22.1 6.4 26.2 3.4 32 3.4 Z" fill="url(#trk-body)" stroke="#39434f" stroke-width=".9"/>'
+    + '<path d="M23.5 17.5 Q32 15.4 40.5 17.5" fill="none" stroke="#46525f"/>'
+    + '<path d="M21.8 8.6 Q25.5 6.9 28.6 7.6 L28.2 9.8 Q24.8 9.4 22.4 10.6 Z" fill="#dbe7f5"/>'
+    + '<path d="M42.2 8.6 Q38.5 6.9 35.4 7.6 L35.8 9.8 Q39.2 9.4 41.6 10.6 Z" fill="#dbe7f5"/>'
+    + '<path d="M21.6 55.4 Q25.4 54.4 28.4 54.9 L28.2 56.7 Q24.8 56.5 22 57.2 Z" fill="#d98c8c"/>'
+    + '<path d="M42.4 55.4 Q38.6 54.4 35.6 54.9 L35.8 56.7 Q39.2 56.5 42 57.2 Z" fill="#d98c8c"/>'
+    + '<path class="car-glass-canopy" d="M23.4 24.6 C24.8 20.2 28 17.9 32 17.9 C36 17.9 39.2 20.2 40.6 24.6 L41.2 40.8 C41 45.4 38.4 48.1 32 48.1 C25.6 48.1 23 45.4 22.8 40.8 Z" fill="url(#trk-glass)"/>'
+    + '<path class="car-roof" d="M24.9 27.8 C25.9 24.9 28.7 23.4 32 23.4 C35.3 23.4 38.1 24.9 39.1 27.8 L39.5 39.2 C39.3 42.2 37 44 32 44 C27 44 24.7 42.2 24.5 39.2 Z" fill="#ffffff" stroke="#d4dbe6" stroke-width=".7"/>'
+    + '<path d="M27.8 20 L31.2 19.1 L29.4 24.6 L26.8 24.2 Z" fill="#fff" opacity=".28"/>'
+    + '</svg>';
+}
+// Ilustração lateral simples do veículo na cor cadastrada (cartão do sheet).
+function vehicleArt(v) {
+  var body = (v && v.bodyType) || 'hatch';
+  var color = (v && /^#[0-9a-f]{6}$/i.test(v.colorHex || '')) ? v.colorHex : '#c8ccd2';
+  var top = { hatch: 'M18 30 L30 16 Q33 12 40 12 L62 12 Q70 12 76 19 L84 26', sedan: 'M16 30 L30 17 Q34 13 42 13 L64 13 Q72 13 80 21 L88 27',
+    suv: 'M16 30 L22 13 Q24 9 32 9 L70 9 Q78 9 84 17 L90 25', picape: 'M14 30 L16 20 L38 20 L46 12 Q49 9 56 9 L66 9 Q72 9 76 15 L80 20 L90 20',
+    van: 'M16 30 L18 12 Q19 8 26 8 L66 8 Q76 8 84 17 L90 24' }[body] || 'M18 30 L30 16 Q33 12 40 12 L62 12 Q70 12 76 19 L84 26';
+  return '<svg viewBox="0 0 104 44" role="img" aria-label="Veículo">'
+    + '<ellipse cx="52" cy="39" rx="44" ry="3" fill="#000" opacity=".15"/>'
+    + '<path d="' + top + ' Q96 29 96 34 L96 36 Q96 38 92 38 L86 38 A8 8 0 0 0 70 38 L36 38 A8 8 0 0 0 20 38 L12 38 Q8 38 8 34 L10 31 Q12 29 18 28 Z" fill="' + color + '" stroke="rgba(0,0,0,.25)"/>'
+    + '<path d="M34 24 L42 15 L52 15 L52 24 Z M56 15 L64 15 Q70 15 76 22 L78 24 L56 24 Z" fill="#141c26"/>'
+    + '<circle cx="28" cy="38" r="6.4" fill="#101216"/><circle cx="28" cy="38" r="2.8" fill="#d7dce3"/>'
+    + '<circle cx="78" cy="38" r="6.4" fill="#101216"/><circle cx="78" cy="38" r="2.8" fill="#d7dce3"/></svg>';
+}
+
+var map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [-47.6722, -23.2833], zoom: 16, pitch: 45, maxPitch: 60,
+  attributionControl: { compact: true }
+});
+var following = true, carMarker = null, carInner = null, pickupPin = null, destPin = null;
+var anim = null, lastPos = null, lastHeading = 0, stopped = false;
+var recenterBtn = document.getElementById('recenter');
+function setFollowing(on) {
+  following = on;
+  recenterBtn.classList.toggle('following', on);
+  if (on && lastPos) map.easeTo({ center: [lastPos.lng, lastPos.lat], zoom: Math.max(map.getZoom(), 16), duration: 700 });
+}
+recenterBtn.addEventListener('click', function () { setFollowing(true); });
+map.on('dragstart', function () { setFollowing(false); });
+map.on('load', function () {
+  map.addSource('trip', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+  map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+  map.addLayer({ id: 'trip-line', type: 'line', source: 'trip',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#9aa5b1', 'line-width': 4, 'line-opacity': 0.55 } });
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': 11 } });
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#111111', 'line-width': 7 } });
+  tick();
+});
+function setLine(id, geometry) {
+  var src = map.getSource(id);
+  if (src && geometry && geometry.coordinates && geometry.coordinates.length > 1)
+    src.setData({ type: 'Feature', geometry: geometry });
+}
+function ensurePin(kind, lat, lng) {
+  var el = document.createElement('div');
+  el.className = kind === 'pickup' ? 'pin-pickup' : 'pin-dest';
+  return new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lng, lat]).addTo(map);
+}
+function moveCar(lat, lng, heading) {
+  if (!carMarker) {
+    var el = document.createElement('div');
+    el.className = 'car-marker';
+    el.innerHTML = '<div class="inner">' + carSvg() + '</div>';
+    carInner = el.querySelector('.inner');
+    carMarker = new maplibregl.Marker({ element: el, anchor: 'center', rotationAlignment: 'viewport', pitchAlignment: 'viewport' })
+      .setLngLat([lng, lat]).addTo(map);
+    lastPos = { lat: lat, lng: lng }; lastHeading = heading || 0;
+    carInner.style.transform = 'rotate(' + lastHeading + 'deg)';
+    if (following) map.easeTo({ center: [lng, lat], zoom: 16.5, duration: 800 });
+    return;
+  }
+  var from = lastPos, to = { lat: lat, lng: lng };
+  var hFrom = lastHeading, hTo = heading == null ? hFrom : heading;
+  var dh = ((hTo - hFrom + 540) % 360) - 180; // menor ângulo
+  var t0 = performance.now(), dur = 2200;
+  if (anim) cancelAnimationFrame(anim);
+  function frame(t) {
+    var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 2);
+    var cur = { lat: from.lat + (to.lat - from.lat) * e, lng: from.lng + (to.lng - from.lng) * e };
+    carMarker.setLngLat([cur.lng, cur.lat]);
+    carInner.style.transform = 'rotate(' + (hFrom + dh * e) + 'deg)';
+    if (following) map.jumpTo({ center: [cur.lng, cur.lat] });
+    if (k < 1) anim = requestAnimationFrame(frame);
+    else { lastPos = to; lastHeading = hTo; }
+  }
+  anim = requestAnimationFrame(frame);
+}
+function render(j, expired) {
+  var ride = j.ride || {}, d = j.driver;
+  var state = ride.state || ride.status || 'searching';
+  document.getElementById('state-title').textContent = TITLES[state] || 'Viagem Via ao vivo';
+  var etaBig = document.getElementById('eta-big'), etaSub = document.getElementById('eta-sub');
+  if (state === 'searching') { etaBig.textContent = 'Procurando…'; etaSub.textContent = 'Teremos mais informações em breve'; }
+  else if (state === 'arrived') { etaBig.textContent = 'Chegou'; etaSub.textContent = 'Encontre o motorista no embarque'; }
+  else if (state === 'completed') { etaBig.textContent = brl(ride.fareCents); etaSub.textContent = 'Valor da viagem · ' + Number(ride.distanceKm || 0).toFixed(1).replace('.', ',') + ' km'; }
+  else if (state === 'cancelled') { etaBig.textContent = 'Cancelada'; etaSub.textContent = 'Esta viagem foi cancelada'; }
+  else if (j.etaMin != null) {
+    etaBig.textContent = j.etaMin <= 0 ? 'Chegando agora' : j.etaMin + ' min';
+    var km = j.distanceKm != null ? Number(j.distanceKm).toFixed(1).replace('.', ',') + ' km' : '';
+    etaSub.textContent = (state === 'in_progress'
+      ? 'Chegada às ' + (j.arrivalAt ? hhmm(j.arrivalAt) : '—')
+      : 'até o embarque') + (km ? ' · ' + km : '');
+  } else { etaBig.textContent = '—'; etaSub.textContent = 'Atualizando posição…'; }
+  var pct = state === 'completed' ? 100 : state === 'in_progress' ? Math.max(6, j.progressPct || 6)
+    : state === 'arrived' ? 100 : state === 'searching' ? 8 : 45;
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('from-label').textContent = ride.fromLabel || '—';
+  document.getElementById('to-label').textContent = ride.toLabel || '—';
+  var box = document.getElementById('driver-box');
+  if (d) {
+    var v = d.vehicle || {};
+    var vTitle = [v.brand, v.model, v.year].filter(Boolean).join(' ') || d.carModel || 'Veículo';
+    var rating = d.ratingsCount ? '★ ' + Number(d.rating).toFixed(2).replace('.', ',') + ' (' + d.ratingsCount + ')' : 'Motorista parceiro Via';
+    box.innerHTML =
+      '<div class="driver-row"><span class="avatar">' + (d.photoUrl ? '<img alt="" src="' + esc(d.photoUrl) + '">' : esc(initials(d.name))) + '</span>'
+      + '<span class="driver-main"><span class="driver-name">' + esc(d.name) + '</span>'
+      + '<span class="driver-sub" style="display:block">' + esc(rating) + '</span></span>'
+      + '<span class="plate">' + esc(v.plate || d.plate || '') + '</span></div>'
+      + '<div class="vehicle-row"><span class="vehicle-art">'
+      + '<img class="vehicle-photo-real" alt="Foto do veículo" src="' + esc(v.photo || d.carPhotoUrl || '') + '" onerror="this.style.display=\'none\'">' + '</span>'
+      + '<span class="vehicle-main"><span class="vehicle-title">' + esc(vTitle) + (v.color ? ' · ' + esc(v.color) : '') + '</span>'
+      + '<span class="vehicle-sub" style="display:block">Confira o carro e a placa antes de entrar · Foto: Wikimedia Commons</span></span></div>';
+  } else box.innerHTML = '';
+  var chips = [];
+  if (ride.categoryName) chips.push('<span class="chip gray">Via ' + esc(ride.categoryName) + '</span>');
+  if (ride.payment) chips.push('<span class="chip">' + esc(PAYMENTS[ride.payment] || ride.payment) + '</span>');
+  if (ride.fareCents != null && state !== 'completed') chips.push('<span class="chip gray">' + brl(ride.fareCents) + '</span>');
+  document.getElementById('meta-row').innerHTML = chips.join('');
+  document.getElementById('expired-box').innerHTML = expired
+    ? '<div class="expired-note">Acompanhamento encerrado — este link expirou ao fim da viagem.</div>' : '';
+  if (ride.fromLat != null && !pickupPin) pickupPin = ensurePin('pickup', ride.fromLat, ride.fromLng);
+  if (ride.toLat != null && !destPin) destPin = ensurePin('dest', ride.toLat, ride.toLng);
+  if (map.loaded()) { setLine('trip', j.tripGeometry); setLine('route', j.routeGeometry || j.tripGeometry); }
+  if (d && d.lat != null && d.lng != null) moveCar(d.lat, d.lng, j.heading != null ? j.heading : d.heading);
+  else if (ride.fromLat != null && !lastPos) map.easeTo({ center: [ride.fromLng, ride.fromLat], zoom: 16, duration: 600 });
+}
+async function tick() {
+  if (stopped) return;
+  try {
+    var r = await fetch('/api/share/' + SHARE_CODE);
+    var j = await r.json().catch(function () { return {}; });
+    if (r.status === 410 && j.summary) { render(j.summary, true); stopped = true; return; }
+    if (r.ok) render(j, false);
+    else if (r.status === 404) {
+      document.getElementById('state-title').textContent = 'Link inválido';
+      document.getElementById('eta-sub').textContent = 'Confira o link de acompanhamento.';
+      stopped = true; return;
+    }
+  } catch (e) { /* rede: tenta no próximo ciclo */ }
+  setTimeout(tick, 2500);
+}
+if (!map.loaded()) setTimeout(tick, 4000); // reserva se o mapa demorar
+</script>
+</body>
+</html>

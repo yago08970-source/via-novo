@@ -16,8 +16,8 @@ const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'u
 const css = fs.readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 
-check('assets v19 / SW via-v18', html.includes('/app.js?v=20') && html.includes('/styles.css?v=20') &&
-  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
+check('assets v19 / SW via-v18', html.includes('/app.js?v=22') && html.includes('/styles.css?v=22') &&
+  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
 
 // carro PRETO teto BRANCO (correção do usuário sobre o print)
 for (const part of ['car-body', 'car-windshield', 'car-glass-canopy', 'car-roof', 'car-glass-reflection',
@@ -91,7 +91,7 @@ check('não vaza entre ofertas (mesma oferta não reinicia, troca para)',
 
 // fluxo real: searching expõe categoria/origem/pagamento; aceita e anda
 const health = await api('/api/health');
-check('health 18.0.0', health.ok && health.version === '19.0.0' && health.db === 'ok');
+check('health 18.0.0', health.ok && health.version === '21.0.0' && health.db === 'ok');
 let p = await api('/api/passengers/register', 'POST', { name: 'Passageiro V18', cpf: '99988877766', phone: '15999991802', email: 'paxv18@teste.com', password: 'senha123' });
 const paxId = p.passenger.id;
 let ride = await api('/api/rides/request', 'POST', { passengerId: paxId, categoryId: 1, fromLat: -23.2833, fromLng: -47.6722, toLat: -23.2887, toLng: -47.6707, fromLabel: 'Vedax Equipamentos Hidraulicos, Boituva', toLabel: 'Praça Professor, Boituva', payment: 'cash' });

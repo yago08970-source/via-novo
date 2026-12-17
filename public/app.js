@@ -1334,7 +1334,7 @@ function applyDriver() {
   $('online-btn').textContent = 'Ficar online';
   if ($('drv-avatar')) $('drv-avatar').textContent = (driver.name || '?').slice(0, 1).toUpperCase();
   if ($('drv-profile')) $('drv-profile').innerHTML = `<b>${driver.name}</b><br><span class="mut">${driver.phone || ''} • ${driver.email || ''}<br>Status: ${statusLabel(driver.status)}${driver.identityVerified ? ' • identidade verificada' : ''} • Crédito ${BRL(driver.creditCents)}</span>`;
-  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = '<div class="veh-hero small">' + vehicleIllustrationSvg(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</div>' +
+  if ($('drv-vehicle')) $('drv-vehicle').innerHTML = '<div class="veh-hero small">' + vehiclePhotoHtml(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</div>' +
     '<b>' + escHtml(vehicleTitleLabel(driver.vehicle, driver.carModel)) + '</b> • Placa <b>' + escHtml(driver.plate || '—') + '</b> • ' + vehicleLabel(driver.vehicleType) +
     '<br><button type="button" class="btn" onclick="showDrvTab(\'account\');openDriverVehicles()">Gerenciar veículos</button>';
   fillDriverSettingsUI(); renderDriverDocs();
@@ -1660,6 +1660,11 @@ async function poll() {
     if (role === 'driver' && driver) {
       const offers = await api(`/api/drivers/${driver.id}/offers`);
       const ids = new Set(offers.map(o => o.id));
+      // v20: oferta/corrida ativa puxa o motorista pra tela do mapa (1x por oferta).
+      if (offers.length && window.__drvForcedOfferId !== offers[0].id) {
+        window.__drvForcedOfferId = offers[0].id;
+        if (drvTab !== 'offers') showDrvTab('offers');
+      }
       if (offers.length) startOfferRingtone(offers[0].id); else stopOfferRingtone('sem-oferta');
       lastOfferIds = ids;
       renderDriverOffers(offers);
@@ -1669,6 +1674,10 @@ async function poll() {
       // Corrida ativa do motorista: a última aceita/em andamento dele.
       await refreshOverview(); updateDriverDemand();
       const active = overview.rides.find(r => r.driverId === driver.id && ['accepted', 'arrived', 'in_progress'].includes(r.status));
+      if (active && window.__drvForcedRideId !== active.id) {
+        window.__drvForcedRideId = active.id;
+        if (drvTab !== 'offers') showDrvTab('offers');
+      }
       if (active) {
         const isNewActive = window.__drvActiveRideId !== active.id;
         window.__drvActiveRideId = active.id;
@@ -1700,10 +1709,26 @@ async function poll() {
       }
       if (driver.online && !gpsWatchId) startGpsWatch();
     }
-    if (role === 'passenger' && passenger && rideId) {
-      const data = await api(`/api/rides/${rideId}`);
-      if (!overview) await refreshOverview();
-      renderPassengerRide(data);
+    if (role === 'passenger' && passenger) {
+      // v20: corrida ativa criada fora deste aparelho (ou sessão nova) é
+      // descoberta sozinha — abrir logado cai direto na tela ao vivo.
+      if (!rideId) {
+        await refreshOverview();
+        const active = (overview.rides || []).find(r => r.passengerId === passenger.id &&
+          ['requesting', 'offers', 'accepted', 'arrived', 'in_progress'].includes(r.status));
+        if (active) { setRideId(active.id); followCar = true; updateFollowBtn(); }
+      }
+      if (rideId) {
+        if (window.__paxForcedRideId !== rideId) {
+          window.__paxForcedRideId = rideId;
+          if (paxTab !== 'ride') showPaxTab('ride');
+          __paxStage = 'live'; updateV14Chrome();
+        }
+        const data = await api(`/api/rides/${rideId}`);
+        if (!overview) await refreshOverview();
+        renderPassengerRide(data);
+        if (['completed', 'cancelled'].includes(data.ride.status)) window.__paxForcedRideId = null;
+      }
     }
     if (rideId && (role === 'passenger' || role === 'driver')) await pollLive();
     if (role === 'admin') refreshAdmin();
@@ -4251,7 +4276,7 @@ function openDriverConta(){
     '<button type="button" class="v16-close" onclick="closeDrvScreen()" aria-label="Voltar">←</button>' +
     '<h2 class="v16-title">Conta</h2>' +
     '<button type="button" class="v16-vehicle-row" onclick="openDriverVehicles()">' +
-      '<span class="veh-thumb">' + vehicleIllustrationSvg(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</span>' +
+      '<span class="veh-thumb">' + vehiclePhotoHtml(driver.vehicle || { model: driver.carModel, bodyType: 'hatch' }, { bg: '#171a1f' }) + '</span>' +
       '<span class="grow"><b>Veículos</b><small>' + escHtml(vehicleShortLabel(driver.vehicle, driver.carModel)) + ' ' + escHtml(driver.plate || '') + '</small></span></button>' +
     '<nav class="v16-conta-list" aria-label="Conta">' +
       contaRow('bag','Portal de oportunidades',"showDrvTab('discover')") +
@@ -4387,7 +4412,7 @@ async function renderPaxAccountV16(){
       row('pin','Gerenciar conta do Via','','scrollToHeading(\'Configurações\')') +
       row('info','Jurídico','','showPaxTab(\'help\')') +
     '</nav>' +
-    '<p class="pax-version">Via v19.0.0</p>';
+    '<p class="pax-version">Via v21.0.0</p>';
 }
 function openPaxInfo(title, text){ toast(title + ': ' + text); }
 
@@ -4406,6 +4431,23 @@ function vehicleTitleLabel(v, fallback) {
   const label = [v.year, v.brand, v.model].filter(Boolean).join(' ');
   return label || fallback || 'Veículo';
 }
+function vehiclePhotoSlug(v) {
+  return String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+// v21: foto REAL do modelo (Wikimedia Commons). Desenho só se não houver foto.
+function vehiclePhotoHtml(v, opts) {
+  opts = opts || {};
+  const photo = (v && v.photo) || (v && v.brand && v.model
+    ? '/vehicles/' + vehiclePhotoSlug(v.brand) + '-' + vehiclePhotoSlug(v.model) + '.jpg' : null);
+  if (!photo) return vehicleIllustrationSvg(v, opts);
+  return '<img class="vehicle-photo" src="' + escHtml(photo) + '" alt="Foto ' +
+    escHtml(vehicleTitleLabel(v)) + '" loading="lazy" onerror="this.outerHTML=window.__vehFallback(this)">';
+}
+window.__vehFallback = function (img) {
+  const d = document.createElement('div'); d.className = 'vehicle-photo-fallback';
+  d.textContent = 'Foto do veículo indisponível'; return d.outerHTML;
+};
 function vehicleShortLabel(v, fallback) {
   if (!v) return fallback || 'Veículo';
   return [v.brand, v.model, v.year].filter(Boolean).join(' ') || fallback || 'Veículo';
@@ -4528,7 +4570,7 @@ async function openDriverVehicles() {
   drvScreen(
     '<div class="veh-toprow"><button type="button" class="v16-close" onclick="openDriverConta()" aria-label="Voltar">←</button>' +
     '<b>Veículos</b><button type="button" class="veh-add" onclick="openAddVehicle()">+ Adicionar</button></div>' +
-    '<div class="veh-hero">' + vehicleIllustrationSvg(v, { bg: '#171a1f' }) + '</div>' +
+    '<div class="veh-hero">' + vehiclePhotoHtml(v, { bg: '#171a1f' }) + '<small class="veh-credit">Foto: Wikimedia Commons</small></div>' +
     '<div class="veh-main"><div class="grow"><h2 class="veh-title">' + escHtml(vehicleTitleLabel(v, driver.carModel)) + '</h2>' +
     '<div class="veh-plate">' + escHtml(v.plate || driver.plate || '') + '</div>' +
     '<div class="veh-services">' + escHtml(v.services || 'Viagens + Entrega') + (v.color ? ' · ' + escHtml(v.color) : '') + '</div></div>' +
@@ -4536,7 +4578,7 @@ async function openDriverVehicles() {
     '<button type="button" class="veh-manage" onclick="openManageVehicles()">Gerenciar veículos</button>' +
     (others.length ? '<h3 class="v16-section">Outros veículos</h3>' + others.map(x =>
       '<button type="button" class="veh-other" onclick="activateVehicle(' + x.id + ')"><span class="veh-thumb">' +
-      vehicleIllustrationSvg(x, { bg: '#171a1f' }) + '</span><span class="grow"><b>' + escHtml(vehicleTitleLabel(x)) + '</b><small>' +
+      vehiclePhotoHtml(x, { bg: '#171a1f' }) + '</span><span class="grow"><b>' + escHtml(vehicleTitleLabel(x)) + '</b><small>' +
       escHtml(x.plate) + ' · tocar para usar este</small></span><span class="menu-chev">›</span></button>').join('') : '') +
     '<div class="veh-opportunity"><b>Descubra oportunidades de veículos</b>' +
     '<p>Veja as opções de veículos de parceiro locador, aluguel ou compra de veículos se precisar de outro veículo.</p>' +
@@ -4572,8 +4614,8 @@ function previewVehicleForm(prefix) {
   const b = __vehicleCatalog.brands.find(x => x.brand === f.vehicleBrand);
   const m = b && b.models.find(x => x.model === f.vehicleModel);
   const v = { brand: f.vehicleBrand, model: f.vehicleModel, year: f.vehicleYear, color: f.vehicleColor,
-    colorHex: VEHICLE_COLOR_HEX[f.vehicleColor], bodyType: m ? m.bodyType : 'hatch', plate: f.plate };
-  box.innerHTML = vehicleIllustrationSvg(v, { bg: '#171a1f' }) +
+    colorHex: VEHICLE_COLOR_HEX[f.vehicleColor], bodyType: m ? m.bodyType : 'hatch', plate: f.plate, photo: m ? m.photo : null };
+  box.innerHTML = vehiclePhotoHtml(v, { bg: '#171a1f' }) +
     '<b>' + escHtml(vehicleTitleLabel(v, 'Escolha marca e modelo')) + '</b>';
 }
 async function saveNewVehicle() {
@@ -4603,7 +4645,7 @@ function openManageVehicles() {
   const vehicles = driver.vehicles || [];
   drvScreen('<button type="button" class="v16-close" onclick="openDriverVehicles()" aria-label="Voltar">←</button>' +
     '<h2 class="v16-title">Gerenciar veículos</h2>' +
-    vehicles.map(x => '<div class="veh-other static"><span class="veh-thumb">' + vehicleIllustrationSvg(x, { bg: '#171a1f' }) + '</span>' +
+    vehicles.map(x => '<div class="veh-other static"><span class="veh-thumb">' + vehiclePhotoHtml(x, { bg: '#171a1f' }) + '</span>' +
       '<span class="grow"><b>' + escHtml(vehicleTitleLabel(x)) + '</b><small>' + escHtml(x.plate) + ' · ' + escHtml(x.color || '') +
       (x.active ? ' · <b>ativo</b>' : '') + '</small></span>' +
       (x.active ? '' : '<button type="button" class="btn" onclick="activateVehicle(' + x.id + ')">Usar este</button>') +
@@ -4615,8 +4657,8 @@ function passengerVehicleCard(d) {
   const v = (d && d.vehicle) || null;
   const title = v ? vehicleShortLabel(v, d.carModel) : (d && d.carModel) || '';
   return '<div class="pax-vehicle-card"><span class="pax-vehicle-art">' +
-    vehicleIllustrationSvg(v || { model: d && d.carModel, bodyType: 'hatch', color: '' }, { bg: '#f3f5f8' }) + '</span>' +
+    vehiclePhotoHtml(v || { model: d && d.carModel, bodyType: 'hatch', color: '' }, { bg: '#f3f5f8' }) + '</span>' +
     '<span class="grow"><b>' + escHtml(title) + (v && v.color ? ' · ' + escHtml(v.color) : '') + '</b>' +
-    '<small>Confira o carro e a placa antes de entrar</small></span>' +
+    '<small>Confira o carro e a placa antes de entrar · Foto: Wikimedia Commons</small></span>' +
     '<span class="plate-badge">' + escHtml((v && v.plate) || (d && d.plate) || '') + '</span></div>';
 }

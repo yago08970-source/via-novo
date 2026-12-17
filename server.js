@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS vehicle_costs (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='19.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='21.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -340,10 +340,31 @@ const VEHICLE_COLORS = [
   ['Laranja','#ea580c'],['Marrom','#795548'],['Bege','#d6c7a8'],['Vinho','#7f1d2d'],
   ['Dourado','#c9a227'],['Roxo','#6d28d9'],
 ];
+// v21: foto REAL de cada modelo (Wikipedia/Wikimedia Commons, licenças livres).
+// Servida direto do Wikimedia (Special:FilePath) a partir de credits.json —
+// o push de código é texto e não carrega os JPGs; localmente os arquivos
+// baixados em public/vehicles/ servem de reserva offline.
+let VEHICLE_PHOTO_FILES = {};
+try {
+  const credits = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'vehicles', 'credits.json'), 'utf8'));
+  for (const [key, info] of Object.entries(credits.photos || {})) {
+    if (info && info.file) VEHICLE_PHOTO_FILES[key.toLowerCase()] = info.file;
+  }
+} catch { /* sem credits: cai para o caminho local */ }
+function vehiclePhotoSlug(v) {
+  return String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function vehiclePhotoUrl(brand, model) {
+  if (!brand || !model) return null;
+  const file = VEHICLE_PHOTO_FILES[(brand + '|' + model).toLowerCase()];
+  if (file) return 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(file) + '?width=800';
+  return '/vehicles/' + vehiclePhotoSlug(brand) + '-' + vehiclePhotoSlug(model) + '.jpg';
+}
 const VEHICLE_CATALOG = VEHICLE_CATALOG_RAW.map(([brand, models]) => ({
   brand,
   models: models.map(([model, bodyType, seats, category, yearStart, yearEnd]) => ({
-    brand, model, bodyType, seats, category,
+    brand, model, bodyType, seats, category, photo: vehiclePhotoUrl(brand, model),
     yearStart: Math.max(2012, yearStart), yearEnd: Math.min(2026, yearEnd),
   })),
 }));
@@ -390,7 +411,8 @@ function vehicleRowOut(v) {
   return { id: v.id || null, brand: v.brand || '', model: v.model || '', year: v.year || null,
     color: v.color || '', colorHex: v.colorHex || vehicleColorHex(v.color), plate: v.plate || '',
     bodyType: v.bodyType || 'hatch', seats: v.seats || 5, category: v.category || 'Econômico',
-    services: v.services || 'Viagens + Entrega', active: !!v.active,
+    services: v.services || 'Viagens + Entrega', active: !!v.active, photo: vehiclePhotoUrl(v.brand, v.model),
+    photoCredit: 'Foto: Wikimedia Commons',
     label: [v.year, v.brand, v.model].filter(Boolean).join(' ') || v.model || 'Veículo' };
 }
 function driverVehicles(driverId) {
@@ -869,6 +891,74 @@ async function etaTo(driver, targetLat, targetLng) {
 function driverRating(driverId) {
   const r = db.prepare("SELECT COALESCE(AVG(ratingDriver),0) avg, COUNT(ratingDriver) n FROM rides WHERE driverId=? AND ratingDriver IS NOT NULL").get(driverId);
   return { avg:+Number(r.avg).toFixed(1), count:r.n };
+}
+
+// v20: payload ao vivo compartilhado entre /api/rides/:id/live (apps) e
+// /api/share/:code (página pública /acompanhar). No share, sem código de
+// embarque, sem alertas de segurança e sem risco — só o que quem acompanha vê.
+async function livePayload(ride, opts) {
+  const share = !!(opts && opts.share);
+  const driverRow = ride.driverId ? db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId) : null;
+  const stops = (()=>{ try { return JSON.parse(ride.stopsJson||'[]'); } catch { return []; } })();
+  let target = null, eta = null, state = ride.status;
+  if (driverRow && ['accepted','arrived'].includes(ride.status)) { target = { lat:ride.fromLat, lng:ride.fromLng, label:ride.fromLabel, kind:'pickup' }; eta = await etaTo(driverRow, target.lat, target.lng); }
+  else if (driverRow && ride.status === 'in_progress') {
+    target = { lat:ride.toLat, lng:ride.toLng, label:ride.toLabel, kind:'destination', nextStop: stops[0] || null };
+    eta = await etaTo(driverRow, target.lat, target.lng);
+  }
+  if (ride.status === 'accepted' && eta && eta.distanceM <= 300) state = 'arriving';
+  else if (ride.status === 'accepted') state = 'enroute';
+  else if (ride.status === 'arrived') state = 'arrived';
+  else if (ride.status === 'in_progress') state = 'in_progress';
+  else if (['requesting','offers'].includes(ride.status)) state = 'searching';
+  else if (ride.status === 'completed') state = 'completed';
+  else if (ride.status === 'cancelled') state = 'cancelled';
+  const totalKm = ride.distanceKm || 0;
+  const progressPct = ride.status === 'in_progress' && eta && totalKm > 0 ? Math.max(0, Math.min(100, Math.round((1 - eta.distanceKm/totalKm)*100))) : (ride.status==='completed'?100:0);
+  const arrivalAt = eta ? new Date(Date.now() + eta.etaMinFloat*60000).toISOString() : null;
+  const rating = driverRow ? driverRating(driverRow.id) : null;
+  let tripGeometry = null;
+  if (['accepted','arrived','in_progress','completed'].includes(ride.status)) {
+    const tk = ride.id + ':' + ride.fromLat + ',' + ride.fromLng + '>' + ride.toLat + ',' + ride.toLng;
+    if (!tripGeoCache.has(tk)) {
+      const tr = await streetRoute(ride.fromLat, ride.fromLng, ride.toLat, ride.toLng);
+      tripGeoCache.set(tk, tr.geometry);
+      if (tripGeoCache.size > 200) tripGeoCache.clear();
+    }
+    tripGeometry = tripGeoCache.get(tk);
+  }
+  const rideOut = { id:ride.id, status:ride.status, state, fareCents:ride.fareCents, distanceKm:ride.distanceKm, durationMin:ride.durationMin,
+    fromLabel:ride.fromLabel, toLabel:ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng,
+    payment:ride.payment, categoryName:(db.prepare('SELECT name FROM categories WHERE id=?').get(ride.categoryId)||{}).name||'Econômico',
+    stops, surgeMultiplier:ride.surgeMultiplier||100, shareCode:ride.shareCode, acceptedAt:ride.acceptedAt, arrivedAt:ride.arrivedAt,
+    completedAt:ride.completedAt||null, cancelledAt:ride.cancelledAt||null };
+  if (!share) Object.assign(rideOut, { boardingCode:ride.boardingCode, assistanceFlag:ride.assistanceFlag||null,
+    entranceNote:ride.entranceNote||null, riskLevel:ride.riskLevel||'baixo', safetyMode:!!ride.safetyMode,
+    safetyNote:ride.safetyNote||null, autoShare:!!ride.safetyMode });
+  return {
+    ride: rideOut,
+    driver: driverRow ? { id:driverRow.id, name:driverRow.name, carModel:driverRow.carModel, plate:driverRow.plate,
+      photoUrl:driverRow.photoUrl, carPhotoUrl:driverRow.carPhotoUrl||null, vehicle: activeVehicleFor(driverRow),
+      lat:driverRow.lat, lng:driverRow.lng, heading:driverRow.heading, speedKmh:driverRow.speedKmh,
+      posUpdatedAt:driverRow.posUpdatedAt, online:driverRow.online,
+      rating:rating.avg, ratingsCount:rating.count } : null,
+    etaMin: eta ? eta.etaMin : null, etaMinFloat: eta ? eta.etaMinFloat : null,
+    distanceKm: eta ? eta.distanceKm : null, distanceM: eta ? eta.distanceM : null,
+    heading: eta ? eta.heading : (driverRow ? driverRow.heading : null),
+    target, routeGeometry: eta ? eta.geometry : null, routeSource: eta ? eta.source : null,
+    navigation: share ? null : (eta ? { steps: eta.steps || [], nextStep: (eta.steps || [])[0] || null,
+      instruction: eta.steps && eta.steps[0] ? eta.steps[0].instruction : null,
+      distanceToTurnM: eta.steps && eta.steps[0] ? eta.steps[0].distanceM : null,
+      speedKmh: driverRow ? driverRow.speedKmh : null,
+      speedLimitKmh: (db.prepare('SELECT speedAlertKmh FROM settings WHERE id=1').get() || {}).speedAlertKmh ?? 80 } : null),
+    tripGeometry, leg: target ? target.kind : null,
+    progressPct, arrivalAt, serverNow: now(), etaFactor: eta ? eta.etaFactor : etaFactorForHour().factor,
+    arrivingAlert: !!(eta && eta.distanceM <= 300 && ride.status==='accepted'),
+    waitingSince: ride.arrivedAt || null,
+    waitingElapsedSec: ride.arrivedAt && ride.status==='arrived' ? Math.max(0,Math.round((Date.now()-new Date(ride.arrivedAt))/1000)) : null,
+    safetyAlerts: share ? [] : db.prepare('SELECT * FROM safety_alerts WHERE rideId=? ORDER BY id DESC LIMIT 10').all(ride.id),
+    shareUrl: '/acompanhar/' + ride.shareCode
+  };
 }
 // Expira ofertas pendentes com mais de 30 s.
 function expireOldOffers() {
@@ -1696,7 +1786,7 @@ const server = http.createServer(async (req, res) => {
       html = html.replace(/<title>[^<]*<\/title>/, '<title>' + cfg.title + '</title>');
       html = html.replace(/href="\/manifest[^"]*\.webmanifest"/, 'href="' + cfg.manifest + '"');
       html = html.replace(/name="theme-color" content="[^"]*"/, 'name="theme-color" content="' + cfg.theme + '"');
-      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=20').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=20');
+      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=22').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=22');
       html = html.replace('</head>', '<script>window.__VIA_APP__=' + JSON.stringify(cfg.app) + ';</script></head>');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(html);
@@ -1704,7 +1794,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=20', '/app.js?v=20', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=22', '/app.js?v=22', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v13';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -1720,21 +1810,14 @@ const server = http.createServer(async (req, res) => {
     }
     const mTrack = pathname.match(/^\/acompanhar\/([a-z0-9]+)$/);
     if (method === 'GET' && mTrack) {
-      const ride = db.prepare('SELECT * FROM rides WHERE shareCode=?').get(mTrack[1]);
-      if (!ride || ['completed','cancelled'].includes(ride.status)) { res.writeHead(410, {'Content-Type':'text/html; charset=utf-8'}); return res.end('<h1>Via</h1><p>Este acompanhamento expirou (viagem encerrada).</p>'); }
-      const d = ride.driverId ? db.prepare('SELECT name,carModel,plate,lat,lng FROM drivers WHERE id=?').get(ride.driverId) : null;
+      const ride = db.prepare('SELECT id FROM rides WHERE shareCode=?').get(mTrack[1]);
+      if (!ride) { res.writeHead(404, {'Content-Type':'text/html; charset=utf-8'}); return res.end('<h1>Via</h1><p>Este link de acompanhamento não existe.</p>'); }
+      // v20: página profissional (mapa seguindo o carro, sheet Uber); mesmo
+      // encerrada ela abre e mostra o resumo — quem expira é a API (410).
+      let html = fs.readFileSync(path.join(PUBLIC, 'acompanhar.html'), 'utf8');
+      html = html.replace(/__SHARE_CODE__/g, mTrack[1]);
       res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache' });
-      return res.end(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Via — acompanhar viagem</title>
-        <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"><style>body{font-family:system-ui;margin:0}#map{height:72vh}.card{padding:16px}b{font-size:20px}</style></head>
-        <body><div id="map"></div><div class="card"><b>Viagem Via ao vivo</b><div id="info">Carregando…</div><p>${escHtml(ride.fromLabel||'')} → ${escHtml(ride.toLabel||'')}</p><p>${d?escHtml(d.name)+' • '+escHtml(d.carModel)+' • '+escHtml(d.plate):'Procurando motorista'}</p></div>
-        <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script><script>
-        const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[${ride.fromLng},${ride.fromLat}],zoom:13,pitch:45});
-        let marker=null;
-        async function tick(){try{const r=await fetch('/api/share/${mTrack[1]}');const j=await r.json();
-          document.getElementById('info').textContent=j.error||('Status: '+j.status);
-          if(j.driver&&j.driver.lat!=null){if(!marker)marker=new maplibregl.Marker({color:'#16a34a'}).setLngLat([j.driver.lng,j.driver.lat]).addTo(map);else marker.setLngLat([j.driver.lng,j.driver.lat]);map.easeTo({center:[j.driver.lng,j.driver.lat]});}
-        }catch(e){}}
-        tick();setInterval(tick,3000);</script></body></html>`);
+      return res.end(html);
     }
     // ---- SSE tempo real: /api/events?role=passenger|driver|admin&id= ----
     if (method === 'GET' && pathname === '/api/events') {
@@ -2378,10 +2461,13 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && mShare) {
       const ride = db.prepare('SELECT * FROM rides WHERE shareCode=?').get(mShare[1]);
       if (!ride) return sendJson(res, 404, { error: 'Link inválido.' });
+      const payload = await livePayload(ride, { share:true });
       if (['completed','cancelled'].includes(ride.status) || (ride.shareExpiresAt && new Date(ride.shareExpiresAt) < new Date()))
-        return sendJson(res, 410, { error: 'Este link de acompanhamento expirou (viagem encerrada).', expired:true, status:ride.status });
-      const d = ride.driverId ? publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId)) : null;
-      return sendJson(res, 200, { rideId: ride.id, status: ride.status, fareCents: ride.fareCents, distanceKm: ride.distanceKm, fromLabel: ride.fromLabel, toLabel: ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng, driver: d ? { name: d.name, carModel: d.carModel, plate: d.plate, lat:d.lat, lng:d.lng, heading:d.heading, posUpdatedAt:d.posUpdatedAt } : null });
+        return sendJson(res, 410, { error: 'Este link de acompanhamento expirou (viagem encerrada).', expired:true, status:ride.status, summary:payload });
+      // Campos legados no topo (clientes antigos) + payload ao vivo completo v20.
+      return sendJson(res, 200, { rideId: ride.id, status: ride.status, fareCents: ride.fareCents,
+        distanceKm: ride.distanceKm, fromLabel: ride.fromLabel, toLabel: ride.toLabel,
+        fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng, ...payload });
     }
     const mReceipt = pathname.match(/^\/api\/rides\/(\d+)\/receipt$/);
     if (method === 'GET' && mReceipt) {
@@ -2396,61 +2482,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && mLive) {
       const ride = db.prepare('SELECT * FROM rides WHERE id=?').get(+mLive[1]);
       if (!ride) return sendJson(res, 404, { error: 'Corrida não encontrada.' });
-      const driverRow = ride.driverId ? db.prepare('SELECT * FROM drivers WHERE id=?').get(ride.driverId) : null;
-      const stops = (()=>{ try { return JSON.parse(ride.stopsJson||'[]'); } catch { return []; } })();
-      let target = null, eta = null, state = ride.status;
-      if (driverRow && ['accepted','arrived'].includes(ride.status)) { target = { lat:ride.fromLat, lng:ride.fromLng, label:ride.fromLabel, kind:'pickup' }; eta = await etaTo(driverRow, target.lat, target.lng); }
-      else if (driverRow && ride.status === 'in_progress') {
-        const nextStop = stops[0];
-        // ETA/progresso sempre até o destino final (a parada aparece em ride.stops).
-        target = { lat:ride.toLat, lng:ride.toLng, label:ride.toLabel, kind:'destination', nextStop: nextStop || null };
-        eta = await etaTo(driverRow, target.lat, target.lng);
-      }
-      if (ride.status === 'accepted' && eta && eta.distanceM <= 300) state = 'arriving';
-      else if (ride.status === 'accepted') state = 'enroute';
-      else if (ride.status === 'arrived') state = 'arrived';
-      else if (ride.status === 'in_progress') state = 'in_progress';
-      else if (['requesting','offers'].includes(ride.status)) state = 'searching';
-      const totalKm = ride.distanceKm || 0;
-      const progressPct = ride.status === 'in_progress' && eta && totalKm > 0 ? Math.max(0, Math.min(100, Math.round((1 - eta.distanceKm/totalKm)*100))) : (ride.status==='completed'?100:0);
-      const arrivalAt = eta ? new Date(Date.now() + eta.etaMinFloat*60000).toISOString() : null;
-      const rating = driverRow ? driverRating(driverRow.id) : null;
-      // Rota da viagem (embarque -> destino), cacheada: o motorista vê a linha
-      // tracejada até o embarque E a rota da viagem; o passageiro, a restante.
-      let tripGeometry = null;
-      if (['accepted','arrived','in_progress'].includes(ride.status)) {
-        const tk = ride.id + ':' + ride.fromLat + ',' + ride.fromLng + '>' + ride.toLat + ',' + ride.toLng;
-        if (!tripGeoCache.has(tk)) {
-          const tr = await streetRoute(ride.fromLat, ride.fromLng, ride.toLat, ride.toLng);
-          tripGeoCache.set(tk, tr.geometry);
-          if (tripGeoCache.size > 200) tripGeoCache.clear();
-        }
-        tripGeometry = tripGeoCache.get(tk);
-      }
-      return sendJson(res, 200, {
-        ride: { id:ride.id, status:ride.status, state, fareCents:ride.fareCents, distanceKm:ride.distanceKm, durationMin:ride.durationMin,
-          fromLabel:ride.fromLabel, toLabel:ride.toLabel, fromLat:ride.fromLat, fromLng:ride.fromLng, toLat:ride.toLat, toLng:ride.toLng,
-          boardingCode:ride.boardingCode, payment:ride.payment, categoryName:(db.prepare('SELECT name FROM categories WHERE id=?').get(ride.categoryId)||{}).name||'Econômico', stops, surgeMultiplier:ride.surgeMultiplier||100, shareCode:ride.shareCode, acceptedAt:ride.acceptedAt, arrivedAt:ride.arrivedAt, assistanceFlag:ride.assistanceFlag||null, entranceNote:ride.entranceNote||null, riskLevel:ride.riskLevel||'baixo', safetyMode:!!ride.safetyMode, safetyNote:ride.safetyNote||null, autoShare:!!ride.safetyMode },
-        driver: driverRow ? { id:driverRow.id, name:driverRow.name, carModel:driverRow.carModel, plate:driverRow.plate, photoUrl:driverRow.photoUrl, vehicle: activeVehicleFor(driverRow),
-          lat:driverRow.lat, lng:driverRow.lng, heading:driverRow.heading, speedKmh:driverRow.speedKmh, posUpdatedAt:driverRow.posUpdatedAt,
-          online:driverRow.online, rating:rating.avg, ratingsCount:rating.count } : null,
-        etaMin: eta ? eta.etaMin : null, etaMinFloat: eta ? eta.etaMinFloat : null,
-        distanceKm: eta ? eta.distanceKm : null, distanceM: eta ? eta.distanceM : null,
-        heading: eta ? eta.heading : (driverRow ? driverRow.heading : null),
-        target, routeGeometry: eta ? eta.geometry : null, routeSource: eta ? eta.source : null,
-        navigation: eta ? { steps: eta.steps || [], nextStep: (eta.steps || [])[0] || null,
-          instruction: eta.steps && eta.steps[0] ? eta.steps[0].instruction : null,
-          distanceToTurnM: eta.steps && eta.steps[0] ? eta.steps[0].distanceM : null,
-          speedKmh: driverRow ? driverRow.speedKmh : null,
-          speedLimitKmh: (db.prepare('SELECT speedAlertKmh FROM settings WHERE id=1').get() || {}).speedAlertKmh ?? 80 } : null,
-        tripGeometry, leg: target ? target.kind : null,
-        progressPct, arrivalAt, serverNow: now(), etaFactor: eta ? eta.etaFactor : etaFactorForHour().factor,
-        arrivingAlert: !!(eta && eta.distanceM <= 300 && ride.status==='accepted'),
-        waitingSince: ride.arrivedAt || null,
-        waitingElapsedSec: ride.arrivedAt && ride.status==='arrived' ? Math.max(0,Math.round((Date.now()-new Date(ride.arrivedAt))/1000)) : null,
-        safetyAlerts: db.prepare('SELECT * FROM safety_alerts WHERE rideId=? ORDER BY id DESC LIMIT 10').all(ride.id),
-        shareUrl: '/acompanhar/' + ride.shareCode
-      });
+      return sendJson(res, 200, await livePayload(ride));
     }
     const mRide = pathname.match(/^\/api\/rides\/(\d+)$/);
     if (method === 'GET' && mRide) {

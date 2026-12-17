@@ -29,7 +29,7 @@ const drvAccount = section(indexHtml, 'data-dpane="account"', '<!-- ============
 const adminOverview = section(indexHtml, 'data-apane="overview"', 'data-apane="rides"');
 
 // assets / versão
-check('assets v16 / SW via-v18', indexHtml.includes('/app.js?v=20') && indexHtml.includes('/styles.css?v=20') && sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
+check('assets v16 / SW via-v18', indexHtml.includes('/app.js?v=22') && indexHtml.includes('/styles.css?v=22') && sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
 
 // passageiro: home calma
 check('home passageiro: Para onde + 1 primário (Ver preços)', paxHome.includes('Para onde vamos?') && paxHome.includes('id="show-cats-btn"') && (paxHome.match(/primary-cta/g) || []).length === 1);
@@ -115,10 +115,10 @@ if (offerList.length) {
 
 // health / apps / sem hash
 const health = await api('/api/health');
-check('health 18.0.0', health.ok && health.version === '19.0.0');
+check('health 18.0.0', health.ok && health.version === '21.0.0');
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=20'));
+  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=22'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));

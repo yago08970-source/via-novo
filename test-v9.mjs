@@ -184,8 +184,8 @@ let ops = await api('/api/admin/operations');
 check('operações incluem o resumo v9', !!ops.summary && !!ops.summary.summaryText);
 
 // 11. assets / apps / vazamento
-check('assets v16 / SW via-v18', indexHtml.includes('/app.js?v=20') && indexHtml.includes('/styles.css?v=20') &&
-  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
+check('assets v16 / SW via-v18', indexHtml.includes('/app.js?v=22') && indexHtml.includes('/styles.css?v=22') &&
+  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   check(path + ' serve 200', r.status === 200);

@@ -696,3 +696,35 @@ Assets `v18`, service worker `via-v17`, versão `17.0.0`, teste
   suíte com servidor/banco frescos (v12 mock chuva, v15 mock geocode);
   persistência conferida com restart. Assets `v20`, SW `via-v19`,
   health `19.0.0`. Publicação junta v18+v19 com aprovação do Yago.
+
+## v20 — acompanhar profissional + corrida ativa abre sozinha
+- `/acompanhar/:code` refeita (`public/acompanhar.html`): mapa claro
+  aproximado (zoom de rua) seguindo o motorista a cada ~2,5 s, botão
+  recentrar/seguir (arrastar pausa o seguimento), carro **preto com teto
+  branco** andando/girando com interpolação, rota preta grossa com casing
+  branco + pinos de embarque/destino.
+- Sheet padrão Uber: título dinâmico em PT ("Motorista a caminho",
+  "Motorista chegou", "Em viagem", "Viagem concluída"), ETA grande
+  (min/km ou chegada HH:MM), progresso, motorista (foto/iniciais, nome,
+  nota), veículo (foto/ilustração na cor, marca/modelo/ano/cor, placa em
+  selo), origem→destino, categoria/pagamento/valor. Zero inglês cru.
+- `/api/share/:code` devolve o mesmo payload ao vivo dos apps
+  (`livePayload` compartilhado), sem código de embarque/risco; ao concluir
+  expira **410** com `summary` e a página mostra o resumo da viagem.
+- Passageiro logado com corrida ativa (qualquer estado, mesmo criada fora
+  do aparelho) abre direto na tela ao vivo; motorista é puxado pra tela do
+  mapa ao receber oferta/corrida ativa (1x por oferta/corrida).
+- **758 testes PASS, 0 FAIL** (734 antigos + 24 em `test-v20.mjs`; v8
+  flake de batch passou ao repetir, v15 com mock geocode); QA visual em
+  `qa-v20/` (Chrome headless bloqueado pela política WebGL — renders
+  estruturais, aceite é o print do Yago). Assets `v21`, SW `via-v20`,
+  health `20.0.0`. Não publicada sem aprovação.
+
+## v21 — foto REAL de todos os veículos
+- 118/118 modelos do catálogo com foto real da Wikipedia/Wikimedia Commons
+  (licenças livres) em `public/vehicles/<marca>-<modelo>.jpg` (~8,5 MB total),
+  créditos completos em `public/vehicles/credits.json`.
+- Cartão do passageiro, tela Veículos, prévia do cadastro e /acompanhar
+  mostram a foto real do modelo + placa/cor/modelo; desenho só como reserva
+  se a foto falhar. Crédito discreto "Foto: Wikimedia Commons".
+- Assets v22, SW via-v21, health 21.0.0. Testes: test-v21.mjs.

@@ -17,8 +17,8 @@ const css = fs.readFileSync(new URL('./public/styles.css', import.meta.url), 'ut
 const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 
 // ---- estrutura: menu motorista ----
-check('assets v18 / SW via-v18', html.includes('/app.js?v=20') && html.includes('/styles.css?v=20') &&
-  sw.includes("const CACHE = 'via-v19'") && sw.includes('/app.js?v=20'));
+check('assets v18 / SW via-v18', html.includes('/app.js?v=22') && html.includes('/styles.css?v=22') &&
+  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
 check('menu motorista: foto+nível+avaliação e itens grandes na ordem do print',
   appJs.includes('function renderDriverMenu()') && appJs.includes('level-diamond') &&
   appJs.indexOf('>Indicações<') < appJs.indexOf('>Descubra<') &&
@@ -55,7 +55,7 @@ check('conta passageiro: nome+chips+avatar, grade 2x2, cartões, lista, versão'
    'Redução estimada de CO₂','Traga amigos para o Via','Família','Idosos','Novidade',
    'Enviar um presente','Contatos','Ganhe dinheiro dirigindo ou fazendo entregas','Grupos salvos',
    'Crie seu Perfil Corporativo','Via para Empresas','Vantagens de parceiros',
-   'Gerenciar conta do Via','Jurídico','Via v19.0.0'].every(x => appJs.includes(x)) &&
+   'Gerenciar conta do Via','Jurídico','Via v21.0.0'].every(x => appJs.includes(x)) &&
   css.includes('.pax-grid2') && css.includes('.pax-ring') && css.includes('.pax-novo'));
 check('v15 não regrediu: sugestões de endereço + barra de ação',
   appJs.includes("wireAddressField('dest-input'") && appJs.includes('ensureOverlayMounts') &&
@@ -122,10 +122,10 @@ check('checagem de segurança X/6 real (PIN/compartilhar/emergência contam)',
   sum.safetyCheck.items.find(i => i.key === 'verified').done === false);
 
 const health = await api('/api/health');
-check('health 18.0.0', health.ok && health.version === '19.0.0');
+check('health 18.0.0', health.ok && health.version === '21.0.0');
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 assets v18', r.status === 200 && t.includes('/app.js?v=20'));
+  check(path + ' 200 assets v18', r.status === 200 && t.includes('/app.js?v=22'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));
