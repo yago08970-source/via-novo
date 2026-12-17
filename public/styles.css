@@ -1383,3 +1383,64 @@ body.pax-choose #panel-passenger{border-radius:20px 20px 0 0;margin-top:-18px;bo
   .drv-home-headline{font-size:29px}
   .for-you-item{font-size:13px}
 }
+
+/* ============================================================
+   v15 — correção dos prints reais (motorista bugado /
+   passageiro "digito um endereço e não vai")
+   ============================================================ */
+/* Busca de endereço: feedback visível, sugestões tocáveis grandes */
+.addr-feedback{margin:10px 2px 2px;padding:12px 14px;border-radius:12px;
+  background:#eef4ff;border:1px solid #c7dbff;color:#17457e;
+  font-size:15px;font-weight:600;line-height:1.4}
+.suggest .sug{display:flex;align-items:center;width:100%;text-align:left;
+  background:#fff;border:0;border-bottom:1px solid var(--line);cursor:pointer;
+  font-family:var(--font);color:#111;min-height:60px}
+.suggest .sug:active{background:#f3f3f3}
+/* Busca limpa: só origem/destino + sugestões + Ver preços.
+   Clima, favoritos, hábito e recentes somem durante a busca. */
+body.pax-search #pax-weather,body.pax-search .shortcut-row,
+body.pax-search #pickup-suggestions{display:none}
+/* Corrida ativa do passageiro: mapa + cartão, sem formulário/nav por cima */
+body.pax-live-stage #pax-weather,body.pax-live-stage .shortcut-row,
+body.pax-live-stage #dest-suggest,body.pax-live-stage #from-suggest,
+body.pax-live-stage #addr-feedback,body.pax-live-stage #pickup-suggestions,
+body.pax-live-stage #surge-hint,body.pax-live-stage #pax-status,
+body.pax-live-stage #pax-code{display:none!important}
+body.pax-live-stage{padding-bottom:0}
+body.pax-live-stage .map-wrap{height:calc(100dvh - env(safe-area-inset-bottom))}
+#pax-live.map-overlay{bottom:calc(12px + env(safe-area-inset-bottom));z-index:1600}
+body.pax-live-stage #pax-live.map-overlay{max-height:min(46dvh,420px);overflow-y:auto}
+.live-boarding-code{display:flex;flex-direction:column;align-items:center;gap:1px;
+  margin:10px 0 4px;padding:12px;border:1.5px dashed #b9c6d4;border-radius:14px;background:#f7fafc}
+.live-boarding-code small{font-size:12.5px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:#5b6b7a}
+.live-boarding-code b{font-size:40px;font-weight:800;letter-spacing:.32em;
+  margin-left:.32em;line-height:1.1;font-variant-numeric:tabular-nums;color:#111}
+.live-boarding-code span{font-size:13px;color:#5b6b7a}
+/* Motorista: barra de ação sempre visível acima da safe-area */
+#drv-active.map-overlay{bottom:calc(12px + env(safe-area-inset-bottom));z-index:1600}
+#drv-offers.map-overlay{bottom:calc(12px + env(safe-area-inset-bottom));z-index:1600}
+.ride-next-action{background:var(--via-blue,#276EF1);color:#fff;border:0;
+  min-height:60px;border-radius:14px;font-size:17px;font-weight:800;padding:14px 22px}
+/* Controles do mapa: no máximo 3 círculos, sem sobrepor zoom/atribuição.
+   O botão 3D (círculo vazio no print) some no motorista. */
+body.driver-mode #map-3d-btn{display:none}
+body.driver-online-home .map-controls,body.driver-starting .map-controls,
+body.has-offer .map-controls,body.has-active-ride .map-controls{
+  top:auto;bottom:calc(150px + env(safe-area-inset-bottom));right:14px;z-index:620}
+body.driver-mode .safety-shield{bottom:calc(150px + env(safe-area-inset-bottom));z-index:620}
+/* Atribuição legal mínima, longe dos botões */
+.maplibregl-ctrl-bottom-right{right:auto!important;left:8px;bottom:calc(4px + env(safe-area-inset-bottom))}
+.maplibregl-ctrl-attrib{font-size:9px!important;opacity:.65;background:rgba(255,255,255,.55)!important}
+.maplibregl-ctrl-group{display:none!important}
+/* Banner de navegação sem brigar com a barra do navegador */
+.nav-banner{top:calc(10px + env(safe-area-inset-top));right:12px;z-index:640}
+body.mode-driver .nav-banner{top:calc(10px + env(safe-area-inset-top))}
+/* Velocímetro menor e discreto, acima da barra de ação */
+.speedometer{width:52px;height:52px;border-width:2px;left:14px;
+  bottom:calc(150px + env(safe-area-inset-bottom));z-index:620;opacity:.94}
+.speedometer b{font-size:17px}
+@media (max-width:760px){
+  .speedometer{width:52px;height:52px;bottom:calc(150px + env(safe-area-inset-bottom))}
+  body.mode-driver .nav-banner{top:calc(10px + env(safe-area-inset-top))}
+}

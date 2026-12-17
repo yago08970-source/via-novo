@@ -26,14 +26,14 @@ check('app.js tem camada tracejada (line-dasharray)', appJs.includes("'line-dash
 check('app.js reaplica rotas no style.load', appJs.includes("map.on('style.load'") && appJs.includes('applyRouteState()'));
 check('app.js desenha rota da oferta no motorista', appJs.includes('drawOfferRoute(offers[0])'));
 check('app.js desenha rotas ao vivo (tracejada + viagem)', appJs.includes('drawLiveRoutes(live)') && appJs.includes('tripGeometry'));
-check('fallback Leaflet tracejado (dashArray)', appJs.includes("dashArray: '1 12'"));
+check('fallback Leaflet tracejado (dashArray)', appJs.includes("dashArray: '14 5'"));
 check('marcadores embarque/destino', appJs.includes('ensureRideMarkers') && appJs.includes('ride-pin-dot'));
 const emojiCount = s => [...s].filter(c => c.codePointAt(0) >= 0x1F000 || (c.codePointAt(0) >= 0x2600 && c.codePointAt(0) <= 0x27BF)).length;
 check('index.html sem emoji de interface', emojiCount(indexHtml) === 0, 'emoji=' + emojiCount(indexHtml));
 check('app.js sem emoji de interface', emojiCount(appJs) === 0, 'emoji=' + emojiCount(appJs));
 check('ícones SVG na navegação', indexHtml.includes('<svg class="ic"') && appJs.includes('ICON_PATHS'));
 check('design system v6 no CSS', styles.includes('Design System v6') && styles.includes('.offer-card') && styles.includes('.cat-row') && styles.includes('.earn-hero'));
-check('assets versionados v15 (fura cache)', indexHtml.includes('/styles.css?v=15') && indexHtml.includes('/app.js?v=15'));
+check('assets versionados v15 (fura cache)', indexHtml.includes('/styles.css?v=16') && indexHtml.includes('/app.js?v=16'));
 check('oferta é overlay sobre o mapa (não embaixo)', appJs.includes("box.classList.toggle('map-overlay'") && styles.includes('.map-overlay{') && styles.includes('position:fixed'));
 check('oferta com Aceitar/Recusar fortes + anel de contagem', appJs.includes('offer-accept') && appJs.includes('declineOffer') && appJs.includes('offer-ring'));
 check('corrida ativa e passageiro também em overlay', appJs.includes("'map-overlay', 'active-overlay'") && appJs.includes('searching-card'));
@@ -111,7 +111,7 @@ check('recusar de novo retorna 409', rej2.status === 409);
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path);
   const t = await r.text();
-  check(path + ' serve 200 com design v6', r.status === 200 && t.includes('/styles.css?v=15'));
+  check(path + ' serve 200 com design v6', r.status === 200 && t.includes('/styles.css?v=16'));
 }
 let ov = await api('/api/overview');
 check('overview sem passwordHash/resetToken', !ov.text.includes('passwordHash') && !ov.text.includes('resetToken'));

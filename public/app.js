@@ -8,7 +8,7 @@ const BOITUVA_LNGLAT = [-47.6722, -23.2833]; // MapLibre usa [lng, lat]
 // Mapa 3D (MapLibre GL, sem chave de API): estilo vetorial claro/escuro do OpenFreeMap.
 const MAP_STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
 const MAP_STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
-const MAP_PITCH_3D = 60;
+const MAP_PITCH_3D = 45; // v15: 60° achatava o puck e escondia as ruas (print do motorista)
 let role = 'passenger';
 let map, fromMarker, toMarker, routeLine, gpsMarker;
 let mapIs3D = true, mapStyleNow = 'light', mapReady = false, nearbyMarkers = [], adminMarkers = [];
@@ -141,7 +141,18 @@ function driverLevel() {
   if (driver.status === 'approved') return 'Via Prata';
   return 'Via Parceiro';
 }
+// v15: overlays de corrida/oferta moram no <body>. Causa raiz da barra de
+// ação invisível do motorista: #drv-active ficava dentro de #panel-driver,
+// que vira display:none no mapa tela cheia — filho de pai escondido some,
+// mesmo sendo position:fixed. Idem oferta e cartão do passageiro.
+function ensureOverlayMounts() {
+  ['drv-active', 'drv-offers', 'pax-live'].forEach(id => {
+    const el = $(id);
+    if (el && el.parentElement !== document.body) document.body.appendChild(el);
+  });
+}
 function updateV14Chrome() {
+  ensureOverlayMounts();
   const b = document.body; if (!b) return;
   const drvLogged = appMode === 'driver' && !!driver;
   const paxLogged = appMode === 'passenger' && !!passenger;
@@ -168,7 +179,7 @@ function updateV14Chrome() {
   if (drvHome) show('map-wrap', true);
   // Nav inferior some no mapa online/oferta/corrida (barra mínima assume) e ao escolher viagem
   if (drvLogged) show('drv-bottomnav', !(drvOnlineHome || __drvStarting || __hasOffer || __hasActiveRide));
-  if (paxLogged) show('pax-bottomnav', !(__paxStage === 'choose' && paxTab === 'ride'));
+  if (paxLogged) show('pax-bottomnav', !((__paxStage === 'choose' || __paxStage === 'live') && paxTab === 'ride')); // v15: nav nunca cobre o cartão/código
   const lvl = driverLevel();
   if ($('drv-level-name')) $('drv-level-name').textContent = lvl;
   if ($('drv-gold-level')) $('drv-gold-level').textContent = lvl;
@@ -177,6 +188,7 @@ function updateV14Chrome() {
 }
 function openPaxSearch() {
   __paxStage = 'search';
+  autoFillOriginFromGps();
   if (paxTab !== 'ride') showPaxTab('ride');
   updateV14Chrome();
   const i = $('dest-input');
@@ -347,7 +359,7 @@ let leafletRoute = { solid: null, solidCase: null, dashed: null, dashedCase: nul
 let lastFitKey = '', lastOfferRouteKey = '';
 function routeColors() {
   return mapStyleNow === 'dark'
-    ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#d7dde6', dashedCase: 'rgba(0,0,0,.65)' }
+    ? { solid: '#f8fafc', solidCase: 'rgba(0,0,0,.65)', dashed: '#ffffff', dashedCase: 'rgba(0,0,0,.65)' }
     : { solid: '#111827', solidCase: 'rgba(255,255,255,.95)', dashed: '#4b5563', dashedCase: 'rgba(255,255,255,.95)' };
 }
 function ensureMapLayers(m) {
@@ -360,8 +372,8 @@ function ensureMapLayers(m) {
     if (!m.getLayer('via-route-casing')) m.addLayer({ id: 'via-route-casing', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solidCase, 'line-width': 10, 'line-opacity': 0.95 } });
     if (!m.getLayer('via-route')) m.addLayer({ id: 'via-route', type: 'line', source: 'via-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.solid, 'line-width': 6, 'line-opacity': 1 } });
     if (!m.getSource('via-route-dashed')) m.addSource('via-route-dashed', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!m.getLayer('via-route-dashed-casing')) m.addLayer({ id: 'via-route-dashed-casing', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashedCase, 'line-width': 9, 'line-opacity': 0.9, 'line-dasharray': [0.1, 1.9] } });
-    if (!m.getLayer('via-route-dashed')) m.addLayer({ id: 'via-route-dashed', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashed, 'line-width': 5.5, 'line-opacity': 1, 'line-dasharray': [0.1, 1.9] } });
+    if (!m.getLayer('via-route-dashed-casing')) m.addLayer({ id: 'via-route-dashed-casing', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashedCase, 'line-width': 11, 'line-opacity': 0.95, 'line-dasharray': [1.8, 0.55] } });
+    if (!m.getLayer('via-route-dashed')) m.addLayer({ id: 'via-route-dashed', type: 'line', source: 'via-route-dashed', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': c.dashed, 'line-width': 7, 'line-opacity': 1, 'line-dasharray': [1.8, 0.55] } });
     // Cores por tema + rota sempre no topo (acima dos prédios 3D).
     try {
       m.setPaintProperty('via-route', 'line-color', c.solid);
@@ -370,7 +382,7 @@ function ensureMapLayers(m) {
       m.setPaintProperty('via-route-dashed-casing', 'line-color', c.dashedCase);
       ['via-route-casing', 'via-route', 'via-route-dashed-casing', 'via-route-dashed'].forEach(id => { if (m.getLayer(id)) m.moveLayer(id); });
     } catch {}
-    try { if (m.setFog) m.setFog({ range: [0.5, 10], color: mapStyleNow === 'dark' ? '#0b1220' : '#dbe7f3', 'horizon-blend': 0.1, 'high-color': '#8fb8dd', 'space-color': '#0b1220', 'star-intensity': 0 }); } catch {}
+    try { if (m.setFog) m.setFog({ range: [0.5, 10], color: mapStyleNow === 'dark' ? '#232b36' : '#dbe7f3', 'horizon-blend': 0.1, 'high-color': '#8fb8dd', 'space-color': '#232b36', 'star-intensity': 0 }); } catch {}
     applyRouteState(); // reaplica a geometria guardada (style.load / troca de tema)
   } catch {}
 }
@@ -392,8 +404,8 @@ function applyRouteState() {
     };
     draw('solidCase', routeState.trip, { color: c.solidCase, weight: 10, opacity: .95, lineCap: 'round' });
     draw('solid', routeState.trip, { color: c.solid, weight: 6, opacity: 1, lineCap: 'round' });
-    draw('dashedCase', routeState.leg, { color: c.dashedCase, weight: 9, opacity: .9, dashArray: '1 12', lineCap: 'round' });
-    draw('dashed', routeState.leg, { color: c.dashed, weight: 5.5, opacity: 1, dashArray: '1 12', lineCap: 'round' });
+    draw('dashedCase', routeState.leg, { color: c.dashedCase, weight: 11, opacity: .95, dashArray: '14 5', lineCap: 'round' });
+    draw('dashed', routeState.leg, { color: c.dashed, weight: 7, opacity: 1, dashArray: '14 5', lineCap: 'round' });
     routeLine = leafletRoute.solid;
   }
 }
@@ -507,24 +519,24 @@ window.addEventListener('orientationchange', resizeMapSoon);
 function brightenDarkMap(m) {
   if (mapStyleNow !== 'dark') return;
   const paint = [
-    ['background', 'background-color', '#151a20'],
-    ['water', 'fill-color', '#1c2836'],
-    ['building', 'fill-color', '#20262e'],
-    ['highway_minor', 'line-color', '#3d454f'],
-    ['highway_path', 'line-color', '#333b44'],
-    ['highway_major_inner', 'line-color', '#4d5764'],
-    ['highway_major_casing', 'line-color', 'rgba(130,140,152,.85)'],
-    ['highway_motorway_inner', 'line-color', '#5b6675'],
-    ['highway_motorway_casing', 'line-color', 'rgba(140,150,162,.9)'],
-    ['highway_major_subtle', 'line-color', '#454f5a'],
-    ['highway_motorway_subtle', 'line-color', '#454f5a'],
-    ['highway_name_other', 'text-color', '#aeb8c2'],
-    ['highway_name_motorway', 'text-color', '#c3ccd6'],
-    ['place_other', 'text-color', '#c9d2dc'],
-    ['place_suburb', 'text-color', '#c9d2dc'],
-    ['place_village', 'text-color', '#c9d2dc'],
-    ['place_town', 'text-color', '#dbe4ee'],
-    ['place_city', 'text-color', '#dbe4ee'],
+    ['background', 'background-color', '#232b36'],
+    ['water', 'fill-color', '#2b3d52'],
+    ['building', 'fill-color', '#2e3745'],
+    ['highway_minor', 'line-color', '#5a6675'],
+    ['highway_path', 'line-color', '#4a5563'],
+    ['highway_major_inner', 'line-color', '#7c8a9c'],
+    ['highway_major_casing', 'line-color', 'rgba(170,182,198,.9)'],
+    ['highway_motorway_inner', 'line-color', '#93a3b5'],
+    ['highway_motorway_casing', 'line-color', 'rgba(185,197,212,.95)'],
+    ['highway_major_subtle', 'line-color', '#556270'],
+    ['highway_motorway_subtle', 'line-color', '#556270'],
+    ['highway_name_other', 'text-color', '#d3dce6'],
+    ['highway_name_motorway', 'text-color', '#e2eaf3'],
+    ['place_other', 'text-color', '#e6edf5'],
+    ['place_suburb', 'text-color', '#e6edf5'],
+    ['place_village', 'text-color', '#e6edf5'],
+    ['place_town', 'text-color', '#f2f6fb'],
+    ['place_city', 'text-color', '#f2f6fb'],
     ['place_city_large', 'text-color', '#eef3f9']
   ];
   paint.forEach(([layer, prop, val]) => { try { if (m.getLayer(layer)) m.setPaintProperty(layer, prop, val); } catch {} });
@@ -568,7 +580,7 @@ function initMap() {
       attributionControl: { compact: true }, dragRotate: true, touchPitch: true
     });
   } catch (e) { initLeafletFallback(); return; } // WebGL indisponível: mapa 2D visível.
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+  // v15: sem zoom +/- embutido — sobrepunha os botões próprios (print).
   map.on('load', onMapStyleReady);
   map.on('style.load', onMapStyleReady);
   map.on('error', () => {
@@ -589,6 +601,7 @@ function initMap() {
 function setFrom(lat, lng, label) {
   from = { lat, lng, label };
   $('from-label').textContent = label;
+  if ($('from-input') && document.activeElement !== $('from-input')) $('from-input').value = label;
   if (fromMarker) fromMarker.remove();
   fromMarker = new maplibregl.Marker({ element: makeRidePinEl('pickup'), anchor: 'center', draggable: true })
     .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Origem: ' + label)).addTo(map);
@@ -604,6 +617,7 @@ function setFrom(lat, lng, label) {
 }
 function setTo(lat, lng, label) {
   to = { lat, lng, label };
+  if ($('dest-input') && document.activeElement !== $('dest-input')) $('dest-input').value = label;
   if (toMarker) toMarker.remove();
   toMarker = new maplibregl.Marker({ element: makeRidePinEl('dest'), anchor: 'center' })
     .setLngLat([lng, lat]).setPopup(new maplibregl.Popup({ offset: 18 }).setText('Destino: ' + label)).addTo(map);
@@ -679,6 +693,7 @@ function initLeafletFallback() {
   setFrom = function (lat, lng, label) {
     from = { lat, lng, label };
     $('from-label').textContent = label;
+    if ($('from-input') && document.activeElement !== $('from-input')) $('from-input').value = label;
     if (fromMarker) map.removeLayer(fromMarker);
     fromMarker = L.marker([lat, lng], { draggable: true }).addTo(map).bindPopup('Origem: ' + label).openPopup();
     fromMarker.on('dragend', async () => { const ll = fromMarker.getLatLng();
@@ -688,6 +703,7 @@ function initLeafletFallback() {
   };
   setTo = function (lat, lng, label) {
     to = { lat, lng, label };
+    if ($('dest-input') && document.activeElement !== $('dest-input')) $('dest-input').value = label;
     if (toMarker) map.removeLayer(toMarker);
     toMarker = L.marker([lat, lng]).addTo(map).bindPopup('Destino: ' + label).openPopup();
     drawRoute();
@@ -705,35 +721,128 @@ function initLeafletFallback() {
   };
   clearDest = function () { to = null; if (toMarker) map.removeLayer(toMarker); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); };
 }
-function useGPS() {
-  if (!navigator.geolocation) return toast('GPS não disponível neste aparelho.');
-  navigator.geolocation.getCurrentPosition(async pos => {
-    const { latitude: lat, longitude: lng } = pos.coords;
-    try { const r = await api(`/api/reverse?lat=${lat}&lng=${lng}`); setFrom(lat, lng, r.label); }
-    catch { setFrom(lat, lng, `${lat.toFixed(5)}, ${lng.toFixed(5)}`); }
-  }, () => toast('Permita o GPS para usar sua localização.'));
+function useGPS() { return requestGpsOrigin(true); }
+// v15: GPS como promessa — Ver preços espera a origem em vez de morrer.
+function requestGpsOrigin(announce) {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) { if (announce) toast('GPS não disponível neste aparelho.'); return resolve(false); }
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const { latitude: lat, longitude: lng } = pos.coords;
+      try { const r = await api(`/api/reverse?lat=${lat}&lng=${lng}`); setFrom(lat, lng, r.label); }
+      catch { setFrom(lat, lng, 'Minha localização'); }
+      if (announce) toast('Origem definida pela sua localização.');
+      resolve(true);
+    }, () => { if (announce) toast('Permita o GPS ou digite o endereço de origem.'); resolve(false); },
+    { timeout: 8000, maximumAge: 60000 });
+  });
 }
-function clearDest() { to = null; __paxStage = 'search'; updateV14Chrome(); if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden'); if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
+let __gpsAutoTried = false;
+function autoFillOriginFromGps() {
+  if (from || __gpsAutoTried || appMode !== 'passenger') return;
+  __gpsAutoTried = true;
+  requestGpsOrigin(false);
+}
+function clearDest() { to = null; addrFeedback(''); if ($('dest-suggest')) $('dest-suggest').innerHTML = ''; __paxStage = 'search'; updateV14Chrome(); if ($('show-cats-btn')) $('show-cats-btn').classList.remove('hidden'); if (toMarker) toMarker.remove(); $('dest-input').value = ''; $('category-picker').classList.add('hidden'); clearRouteData(); }
 
-// Busca de endereço (Nominatim) com sugestões ao digitar.
-let destTimer = null;
-$('dest-input').addEventListener('input', () => {
-  clearTimeout(destTimer);
-  destTimer = setTimeout(async () => {
-    const q = $('dest-input').value.trim();
-    const box = $('dest-suggest'); box.innerHTML = '';
-    if (q.length < 3) return;
+// ---- v15: fluxo de endereço estilo Uber (origem + destino) ----
+// Causa raiz do "digito um endereço e não vai": a busca dependia só do
+// Nominatim (bloqueado no servidor), o erro era engolido em silêncio,
+// tocar na sugestão não avançava e sem origem o "Ver preços" morria.
+// Agora: sugestões ao vivo nos dois campos, Enter pega a primeira,
+// tocar avança, e todo estado tem aviso visível na tela.
+function addrFeedback(msg) {
+  const el = $('addr-feedback'); if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+async function searchAddresses(q) {
+  const list = await api('/api/geocode?q=' + encodeURIComponent(q));
+  return Array.isArray(list) ? list : [];
+}
+function renderSuggestions(box, list, onPick) {
+  box.innerHTML = '';
+  list.forEach(sug => {
+    const d = document.createElement('button');
+    d.type = 'button'; d.className = 'sug';
+    const name = sug.name || String(sug.label || '').split(',')[0];
+    const addr = sug.address || sug.label || '';
+    d.innerHTML = icon('pin') + '<span class="sug-text"><b>' + escHtml(name) + '</b><small>' + escHtml(addr) + '</small></span>';
+    d.onclick = () => onPick(sug);
+    box.appendChild(d);
+  });
+}
+async function pickDestination(sug) {
+  $('dest-suggest').innerHTML = '';
+  addrFeedback('');
+  setTo(sug.lat, sug.lng, sug.label);
+  $('dest-input').value = sug.name || sug.label;
+  if (!from) await ensureOrigin();
+  if (from && to) showCategories();
+  else addrFeedback('Destino definido. Agora confirme de onde você sai (GPS ou digite a origem).');
+}
+async function pickOrigin(sug) {
+  $('from-suggest').innerHTML = '';
+  addrFeedback('');
+  setFrom(sug.lat, sug.lng, sug.label);
+  $('from-input').value = sug.name || sug.label;
+  if (to) showCategories();
+  else { $('dest-input').focus({ preventScroll: true }); addrFeedback('Origem definida. Para onde você vai?'); }
+}
+// Origem vazia nunca é beco sem saída: GPS -> centro da área com rótulo claro.
+async function ensureOrigin() {
+  if (from) return true;
+  addrFeedback('Buscando sua localização…');
+  if (await requestGpsOrigin(false)) { addrFeedback(''); return true; }
+  const c = map && map.getCenter ? map.getCenter() : null;
+  const lat = c ? c.lat : BOITUVA[0], lng = c ? c.lng : BOITUVA[1];
+  setFrom(lat, lng, 'Centro de Boituva (ajuste a origem se precisar)');
+  addrFeedback('Usei o Centro de Boituva como origem — toque em GPS ou digite para ajustar.');
+  return true;
+}
+function wireAddressField(inputId, boxId, onPick, emptyMsg) {
+  const input = $(inputId), box = $(boxId);
+  if (!input || !box) return;
+  let timer = null, lastList = [], seq = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (inputId === 'dest-input') to = null;
+    if (inputId === 'from-input') from = null;
+    if (q.length < 3) { box.innerHTML = ''; lastList = []; addrFeedback(''); return; }
+    addrFeedback('Buscando endereço…');
+    const mySeq = ++seq;
+    timer = setTimeout(async () => {
+      try {
+        const list = await searchAddresses(q);
+        if (mySeq !== seq) return; // resposta velha não sobrescreve a nova
+        lastList = list;
+        renderSuggestions(box, list, onPick);
+        addrFeedback(list.length ? '' : emptyMsg);
+      } catch {
+        if (mySeq !== seq) return;
+        box.innerHTML = ''; lastList = [];
+        addrFeedback('Não consegui buscar agora. Confira a conexão ou toque no mapa.');
+      }
+    }, 300);
+  });
+  input.addEventListener('keydown', async e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const q = input.value.trim();
+    if (lastList.length) return onPick(lastList[0]);
+    if (q.length < 3) return addrFeedback('Digite pelo menos o nome da rua ou do lugar.');
+    addrFeedback('Buscando endereço…');
     try {
-      const list = await api('/api/geocode?q=' + encodeURIComponent(q));
-      list.forEach(s => {
-        const d = document.createElement('div');
-        d.className = 'sug'; d.innerHTML = icon('pin') + '<span class="sug-text"><b>' + s.label.split(',')[0] + '</b><small>' + s.label + '</small></span>';
-        d.onclick = () => { setTo(s.lat, s.lng, s.label); box.innerHTML = ''; };
-        box.appendChild(d);
-      });
-    } catch {}
-  }, 400);
-});
+      const list = await searchAddresses(q);
+      if (list.length) onPick(list[0]);
+      else addrFeedback(emptyMsg);
+    } catch { addrFeedback('Não consegui buscar agora. Confira a conexão ou toque no mapa.'); }
+  });
+}
+wireAddressField('dest-input', 'dest-suggest', pickDestination,
+  'Não achei esse endereço em Boituva. Tente o nome da rua ou toque no mapa.');
+wireAddressField('from-input', 'from-suggest', pickOrigin,
+  'Não achei essa origem em Boituva. Use o GPS ou toque no mapa.');
 
 // ---- troca de papel: v5 usa entry screen + setAppMode/showEntry (seção v5 no fim). ----
 
@@ -787,7 +896,7 @@ function applyPassenger() {
   if ($('wallet-refcode')) $('wallet-refcode').textContent = passenger.referralCode || '—';
   if ($('pax-avatar')) $('pax-avatar').textContent = (passenger.name || '?').slice(0, 1).toUpperCase();
   if (Array.isArray(passenger.trustedContacts)) { trustedContacts = passenger.trustedContacts; renderTrustedContacts(); }
-  loadFavorites(); loadPaxHistory(); loadPaxNotif(); loadPaxSupport(); loadWallet(); loadRecents();
+  loadFavorites(); loadPaxHistory(); loadPaxNotif(); loadPaxSupport(); loadWallet(); loadRecents(); autoFillOriginFromGps();
   if (appMode === 'passenger') syncAppShell();
 }
 async function loadFavorites() {
@@ -907,6 +1016,7 @@ async function loadNearbyDrivers() {
     nearbyMarkers.forEach(m => m.remove()); nearbyMarkers = [];
     ds.forEach(d => {
       if (!d.lat) return;
+      if (driver && d.id === driver.id) return; // v15: nunca desenhar o próprio carro ao lado do puck
       if (mapEngine === 'maplibre' && map) {
         nearbyMarkers.push(new maplibregl.Marker({ element: makeCarEl(d.heading || 0, 36), anchor: 'center', rotationAlignment: 'map' }).setLngLat([d.lng, d.lat]).setPopup(new maplibregl.Popup({ offset: 12 }).setText(d.name + ' • ' + d.carModel)).addTo(map));
       } else if (mapEngine === 'leaflet' && map) {
@@ -929,7 +1039,24 @@ function selectCategory(id, name) {
   if (b) b.textContent = 'Escolher Via ' + name;
 }
 async function showCategories() {
-  if (!from || !to) return toast('Defina origem (GPS ou toque no mapa) e destino.');
+  // v15: Ver preços nunca morre — resolve destino digitado e origem vazia.
+  if (!to) {
+    const q = $('dest-input') ? $('dest-input').value.trim() : '';
+    if (q.length >= 3) {
+      addrFeedback('Buscando endereço…');
+      try {
+        const list = await searchAddresses(q);
+        if (list.length) { setTo(list[0].lat, list[0].lng, list[0].label); $('dest-input').value = list[0].name || list[0].label; addrFeedback(''); }
+        else { addrFeedback('Não achei esse endereço em Boituva. Toque numa sugestão ou no mapa.'); toast('Não achei esse endereço — veja as sugestões.'); return; }
+      } catch { addrFeedback('Não consegui buscar agora. Confira a conexão e tente de novo.'); return; }
+    } else {
+      addrFeedback('Para onde você vai? Digite o endereço ou toque no mapa.');
+      if ($('dest-input')) $('dest-input').focus({ preventScroll: true });
+      return;
+    }
+  }
+  if (!from) await ensureOrigin();
+  if (!from || !to) { addrFeedback('Confirme origem e destino para ver os preços.'); return; }
   await drawRoute();
   if (!overview) await refreshOverview();
   const q = quoteInfo || { distanceKm: routeInfo.distanceKm, durationMin: routeInfo.durationMin, surge: { multiplier: 100, active: false }, categories: null };
@@ -1015,6 +1142,16 @@ async function acceptOffer(offerId) {
 }
 function renderPassengerRide(data) {
   const { ride, offers, messages } = data;
+  // v15: corrida ativa manda na tela (mapa + cartão), mesmo se o usuário
+  // tinha aberto a busca — nada de formulário/clima/favoritos empilhados.
+  if (['requesting', 'offers', 'accepted', 'arrived', 'in_progress'].includes(ride.status)) {
+    if (__paxStage !== 'live') { __paxStage = 'live'; }
+    document.body.classList.add('pax-ride-active');
+    updateV14Chrome();
+  } else {
+    document.body.classList.remove('pax-ride-active');
+    if (__paxStage === 'live') { __paxStage = 'home'; updateV14Chrome(); }
+  }
   const box = $('pax-status');
   const counters = offers.filter(o => o.kind === 'counteroffer' && o.status === 'pending');
   let html = timelineHtml(ride) + `<div class="card">Corrida #${ride.id} • <b>${BRL(ride.fareCents)}</b> • ${ride.distanceKm.toFixed(1)} km • ${paymentLabel(ride.payment)}${ride.surgeMultiplier > 100 ? ' • dinâmico ' + (ride.surgeMultiplier / 100).toFixed(2).replace('.', ',') + 'x' : ''}</div>`;
@@ -1401,7 +1538,7 @@ function renderAdminMap() {
   if (!adminMap) {
     if (window.maplibregl) {
       adminMap = new maplibregl.Map({ container: 'admin-map', style: MAP_STYLE_LIGHT, center: BOITUVA_LNGLAT, zoom: 13, pitch: 55, maxPitch: 75, attributionControl: { compact: true } });
-      adminMap.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      // v15: sem zoom embutido no admin também.
       adminMap.on('load', () => { ensureAdminMapLayers(); updateAdminMapData(); });
       adminMap.on('style.load', () => { ensureAdminMapLayers(); updateAdminMapData(); });
       return;
@@ -1570,7 +1707,7 @@ function ensureOwnPuck(lat, lng, heading) {
   if (!map) return null;
   if (!ownPuckAnim) {
     if (mapEngine === 'maplibre') {
-      ownPuckAnim = { marker: new maplibregl.Marker({ element: makePuckEl(heading || 0, 54), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+      ownPuckAnim = { isPuck: true, marker: new maplibregl.Marker({ element: makePuckEl(heading || 0, 54), anchor: 'center', rotationAlignment: 'viewport', pitchAlignment: 'viewport' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
     } else if (mapEngine === 'leaflet' && window.L) {
       ownPuckAnim = { marker: L.marker([lat, lng], { icon: L.divIcon({ className: 'car-live-leaflet', html: '<div class="nav-puck" style="width:54px;height:54px"><div class="car-live-inner" style="transform:rotate(' + (heading || 0) + 'deg)">' + navPuckSvg() + '</div></div>', iconSize: [54, 54], iconAnchor: [27, 27] }), interactive: false }).addTo(map), cur: null, raf: null };
     } else return null;
@@ -1632,14 +1769,15 @@ function setCarRotation(holder, heading) {
   try {
     const el = holder.marker.getElement ? holder.marker.getElement() : null;
     const inner = el && el.querySelector('.car-live-inner');
-    if (inner) inner.style.transform = 'rotate(' + heading + 'deg)';
+    const bearing = holder.isPuck && map && map.getBearing ? map.getBearing() : 0;
+    if (inner) inner.style.transform = 'rotate(' + (heading - bearing) + 'deg)';
   } catch {}
 }
 function ensureCarMarker(lat, lng, heading) {
   if (!map) return null;
   if (!carAnim) {
     if (mapEngine === 'maplibre') {
-      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 52, { nav: true }), anchor: 'center', rotationAlignment: 'map' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
+      carAnim = { marker: new maplibregl.Marker({ element: makeCarEl(heading || 0, 52, { nav: true }), anchor: 'center', rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([lng, lat]).addTo(map), cur: null, raf: null };
     } else if (mapEngine === 'leaflet' && window.L) {
       carAnim = { marker: L.marker([lat, lng], { icon: makeCarIcon(heading || 0, 52, { nav: true }), interactive: false }).addTo(map), cur: null, raf: null };
     } else return null;
@@ -1695,6 +1833,7 @@ function renderLive(live) {
   const d = live.driver;
   drawLiveRoutes(live); // linha tracejada + rota da viagem, mesmo sem GPS do carro
   if (d && d.lat != null) {
+    if (role === 'driver') hideCarMarker(); else hideOwnPuck(); // v15: um marcador só
     const holder = role === 'driver'
       ? ensureOwnPuck(d.lat, d.lng, live.heading || d.heading || 0)
       : ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
@@ -1723,8 +1862,10 @@ function renderLive(live) {
       ? `<div class="searching-card"><div class="searching-pulse"></div><div><div class="eta-big">Procurando motorista</div><p class="mut">Avisando os motoristas próximos de você...</p></div></div>` : '';
     // v9: barra compacta (mapa livre); detalhes só expandindo pela alça.
     const compactLine = d ? `${d.name} • ${d.carModel} • <b>${d.plate}</b>` : 'Aguardando motorista';
+    const codeHtml = live.ride.boardingCode && ['accepted', 'arrived'].includes(live.ride.status)
+      ? `<div class="live-boarding-code"><small>Código de embarque</small><b>${escHtml(live.ride.boardingCode)}</b><span>Passe ao motorista para começar</span></div>` : '';
     const html = searching || ((etaBig || driverCard)
-      ? `<div class="card live-card"><button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('passenger')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button><div class="pax-compact"><div class="pax-compact-main">${etaBig}<div class="pax-compact-line">${compactLine}</div></div></div><div class="ride-details">${waitingHtml}${driverCard}${progress}${safetyHtml}</div></div>` : '');
+      ? `<div class="card live-card"><button type="button" class="ride-sheet-handle" onclick="toggleRideSheet('passenger')" aria-label="Expandir ou recolher detalhes da corrida"><span></span></button><div class="pax-compact"><div class="pax-compact-main">${etaBig}<div class="pax-compact-line">${compactLine}</div></div></div>${codeHtml}<div class="ride-details">${waitingHtml}${driverCard}${progress}${safetyHtml}</div></div>` : '');
     const box = $('pax-live');
     const wasExpanded = box.classList.contains('expanded');
     box.innerHTML = html;

@@ -29,7 +29,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="/styles.css?v=15">
+<link rel="stylesheet" href="/styles.css?v=16">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 </head>
 <body class="mode-entry">
@@ -172,14 +172,18 @@
       <h2 class="pax-home-title">Para onde vamos?</h2>
       <div id="pax-weather" class="weather-badge-slot" aria-live="polite"></div>
       <div class="searchbar">
-        <div class="srow"><span class="sico"><span class="leg-dot pickup"></span></span><div style="flex:1;min-width:0"><div class="slabel">Origem</div><div class="svalue" id="from-label">— toque no mapa ou use o GPS</div></div>
+        <div class="srow"><span class="sico"><span class="leg-dot pickup"></span></span><div style="flex:1;min-width:0"><div class="slabel">Origem</div>
+          <input id="from-input" placeholder="De onde você sai?" autocomplete="off" aria-label="Endereço de origem">
+          <div class="svalue hidden" id="from-label">— toque no mapa ou use o GPS</div></div>
           <button class="btn ghost" onclick="useGPS()" aria-label="Usar minha localização">GPS</button></div>
+      <div id="from-suggest" class="suggest" aria-label="Sugestões de origem"></div>
         <div class="srow"><span class="sico"><span class="leg-dot dest"></span></span><div style="flex:1;min-width:0"><div class="slabel">Destino</div>
           <input id="dest-input" placeholder="Para onde?" autocomplete="off"></div>
           <button class="btn ghost" onclick="voiceDestination()" aria-label="Falar o destino" title="Falar o destino">Voz</button>
           <button class="btn ghost" onclick="clearDest()" aria-label="Limpar destino">×</button></div>
       </div>
-      <div id="dest-suggest" class="suggest"></div>
+      <div id="dest-suggest" class="suggest" aria-label="Sugestões de destino"></div>
+      <div id="addr-feedback" class="addr-feedback hidden" role="status" aria-live="polite"></div>
       <div id="pickup-suggestions" aria-label="Ponto de embarque sugerido"></div>
       <div id="surge-hint" aria-live="polite"></div>
 
@@ -819,6 +823,6 @@
 <div id="v12-modal-root"></div>
 <div id="toast"></div>
 <audio id="offer-sound" preload="auto"></audio>
-<script src="/app.js?v=15"></script>
+<script src="/app.js?v=16"></script>
 </body>
 </html>

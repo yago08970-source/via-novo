@@ -21,7 +21,7 @@ node server.js
 Banco SQLite próprio: `app.db` nesta pasta (criado sozinho na 1ª vez).
 Mapa: Leaflet + OpenStreetMap (sem chave de API). Rota de rua real via
 OSRM (grátis); se o OSRM falhar, usa estimativa (linha reta × 1,3).
-Endereço: busca e reverso via Nominatim/OpenStreetMap (sem chave).
+Endereço: busca e reverso via Photon/OpenStreetMap (sem chave), Nominatim de reserva.
 
 ## Os 3 lados (mesmo sistema, painéis separados)
 
@@ -552,3 +552,45 @@ o aceite visual é o print do dono no celular após publicar.
 
 Assets `v15`, service worker `via-v14`, versão `14.0.0`,
 teste `test-v14.mjs`.
+
+## v15 — correção dos prints reais (motorista bugado / endereço não vai)
+
+Causas raiz e correções:
+
+- **Passageiro digitava endereço e nada acontecia:** o Nominatim passou a
+  bloquear o servidor (HTML "Access blocked"), o JSON estourava e o erro era
+  engolido em silêncio. Busca agora usa **Photon** (OSM, sem chave, feito
+  para autocomplete, viés Boituva) com Nominatim de reserva, cache de 10 min
+  e nunca 500. Origem virou campo digitável com sugestões; os dois campos
+  têm sugestões ao vivo (debounce 300 ms), Enter pega a primeira, tocar
+  avança para Escolher viagem, e todo estado mostra aviso na tela
+  ("Buscando endereço…", "Não achei esse endereço em Boituva…").
+  Origem auto-preenche do GPS; "Ver preços" com origem vazia pede o GPS e,
+  sem permissão, usa o Centro de Boituva com rótulo claro — nunca beco.
+  Conferido ao vivo: "Augusto vicentim" → Rua Augusto Vicentim, Boituva.
+- **Corrida ativa empilhada e código cortado:** corrida ativa força a tela
+  ao vivo (mapa + cartão), nav flutuante some, formulário/clima/favoritos/
+  hábito/timeline somem e o código de embarque aparece grande (40 px)
+  dentro do cartão.
+- **Barra de ação do motorista invisível:** `#drv-active` morava dentro de
+  `#panel-driver`, que vira `display:none` no mapa tela cheia — filho de
+  pai escondido some mesmo `position:fixed`. Overlays (corrida, oferta,
+  cartão do passageiro) agora moram no `<body>`; ação seguinte é botão
+  azul gigante acima da safe-area.
+- **Mapa do motorista quase preto:** fundo/ruas/rótulos escuros clareados
+  de verdade (fundo `#232b36`, ruas `#5a6675`/`#7c8a9c`).
+- **Puck achatado de lado + carrinho duplicado:** puck com
+  `pitchAlignment/rotationAlignment: viewport` (sempre circular) e rotação
+  compensando o bearing; carro do passageiro idem no pitch; marcador
+  duplicado escondido por papel e o próprio motorista fora dos "próximos".
+- **Rota de pérolas:** traço grosso visível (`line-dasharray [1.8, 0.55]`,
+  largura 7 + casing 11; Leaflet `14 5`).
+- **Controles sobrepostos:** zoom +/- embutido removido, atribuição legal
+  mínima no canto oposto, botão 3D some no motorista (máx. 3 círculos,
+  sem círculo vazio), velocímetro menor acima da barra de ação e pitch de
+  navegação 60° → 45°.
+
+Assets `v16`, service worker `via-v15`, versão `15.0.0`,
+teste `test-v15.mjs` (35 checks; total 577 PASS, 0 FAIL).
+Verificação visual: sem navegador headless na VM — o aceite é o novo
+print do dono no celular após publicar.

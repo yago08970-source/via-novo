@@ -20,8 +20,8 @@ check('estilo certo desde o 1º frame (motorista=dark sem troca no load)',
   appJs.includes("seg === 'motorista' ? 'dark' : 'light'") &&
   appJs.includes("style: mapStyleNow === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT"));
 check('ruas do estilo escuro clareadas (dark era #181818 sobre #0c0c0c)',
-  appJs.includes('brightenDarkMap') && appJs.includes("'highway_minor', 'line-color', '#3d454f'") &&
-  appJs.includes("'background', 'background-color', '#151a20'"));
+  appJs.includes('brightenDarkMap') && appJs.includes("'highway_minor', 'line-color', '#5a6675'") &&
+  appJs.includes("'background', 'background-color', '#232b36'"));
 check('fallback automático dark->claro->Leaflet (erro e watchdog)',
   appJs.includes('armMapLoadWatchdog') && appJs.includes('mapStyleFallbackTried') &&
   appJs.includes("map.on('error'") && appJs.includes('initLeafletFallback'));
@@ -79,18 +79,18 @@ check('assistente/modal acima do sheet e da nav',
   styles.includes('.via-assistant{z-index:3700') && styles.includes('.via-modal{z-index:3800}'));
 check('topbar mobile sem estourar (360px)',
   styles.includes('@media (max-width:560px)') && styles.includes('.top-switch span{display:none}'));
-check('assets v15 / SW via-v14',
-  indexHtml.includes('/app.js?v=15') && indexHtml.includes('/styles.css?v=15') &&
-  sw.includes("const CACHE = 'via-v14'") && sw.includes('/app.js?v=15'));
+check('assets v16 / SW via-v15',
+  indexHtml.includes('/app.js?v=16') && indexHtml.includes('/styles.css?v=16') &&
+  sw.includes("const CACHE = 'via-v15'") && sw.includes('/app.js?v=16'));
 
 // HTTP: apps, health, overview sem hash, estilos do mapa acessíveis
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 com assets v15 + loading do mapa',
-    r.status === 200 && t.includes('/app.js?v=15') && t.includes('map-loading'));
+  check(path + ' 200 com assets v16 + loading do mapa',
+    r.status === 200 && t.includes('/app.js?v=16') && t.includes('map-loading'));
 }
 const health = await (await fetch(BASE + '/api/health')).json();
-check('health versão 14.0.0', health.ok && health.version === '14.0.0' && health.db === 'ok');
+check('health versão 15.0.0', health.ok && health.version === '15.0.0' && health.db === 'ok');
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));
 for (const style of ['dark', 'liberty']) {

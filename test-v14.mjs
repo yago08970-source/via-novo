@@ -18,8 +18,8 @@ const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 const idx = (s, sub) => s.indexOf(sub);
 
 // assets / versão
-check('assets v15 / SW via-v14', html.includes('/app.js?v=15') && html.includes('/styles.css?v=15') &&
-  sw.includes("const CACHE = 'via-v14'") && sw.includes('/app.js?v=15'));
+check('assets v16 / SW via-v15', html.includes('/app.js?v=16') && html.includes('/styles.css?v=16') &&
+  sw.includes("const CACHE = 'via-v15'") && sw.includes('/app.js?v=16'));
 
 // ---------- MOTORISTA: home offline ----------
 check('headline home offline + subtexto (previsão real)',
@@ -177,10 +177,10 @@ check('ganhos trazem forecast p/ headline/oportunidades',
 
 // health / apps / sem hash
 const health = await api('/api/health');
-check('health 14.0.0', health.ok && health.version === '14.0.0');
+check('health 15.0.0', health.ok && health.version === '15.0.0');
 for (const path of ['/passageiro', '/motorista', '/admin']) {
   const r = await fetch(BASE + path); const t = await r.text();
-  check(path + ' 200 assets v15', r.status === 200 && t.includes('/app.js?v=15'));
+  check(path + ' 200 assets v16', r.status === 200 && t.includes('/app.js?v=16'));
 }
 const ov = await (await fetch(BASE + '/api/overview')).text();
 check('overview sem hash/token', !ov.includes('passwordHash') && !ov.includes('resetToken') && !ov.includes('adminPasswordHash'));

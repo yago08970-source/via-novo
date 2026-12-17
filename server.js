@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS vehicle_costs (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='14.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='15.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -1553,7 +1553,7 @@ const server = http.createServer(async (req, res) => {
       html = html.replace(/<title>[^<]*<\/title>/, '<title>' + cfg.title + '</title>');
       html = html.replace(/href="\/manifest[^"]*\.webmanifest"/, 'href="' + cfg.manifest + '"');
       html = html.replace(/name="theme-color" content="[^"]*"/, 'name="theme-color" content="' + cfg.theme + '"');
-      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=15').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=15');
+      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=16').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=16');
       html = html.replace('</head>', '<script>window.__VIA_APP__=' + JSON.stringify(cfg.app) + ';</script></head>');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(html);
@@ -1561,7 +1561,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=15', '/app.js?v=15', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=16', '/app.js?v=16', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v13';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"
@@ -1605,20 +1605,91 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => { clearInterval(hb); sseClients.delete(client); });
       return;
     }
-    // ---- geocodificação (proxy p/ Nominatim, sem chave) ----
+
+    // v15: busca de endereço robusta. Causa raiz do "digito e não vai":
+    // o Nominatim passou a bloquear o servidor (HTML "Access blocked"),
+    // r.json() estourava e o cliente engolia o erro em silêncio.
+    // Agora: Photon (OSM, sem chave, feito p/ autocomplete) como fonte
+    // principal, Nominatim como reserva, cache curto e NUNCA 500 —
+    // sem resultado devolve [] e o cliente mostra o aviso na tela.
+    const geocodeCache = globalThis.__viaGeocodeCache || (globalThis.__viaGeocodeCache = new Map());
+    const photonLabel = p => {
+      const name = p.name || [p.street, p.housenumber].filter(Boolean).join(', ') || p.city || '';
+      const rest = [p.street && p.name && p.street !== p.name ? p.street : null,
+        p.district || p.locality, p.city, p.state].filter(Boolean);
+      return { name, address: rest.join(', '), label: [name, ...rest].filter(Boolean).join(', ') };
+    };
+    async function geocodeSearch(q) {
+      const mock = process.env.VIA_GEOCODE_MOCK_JSON;
+      if (mock) { try { return JSON.parse(mock); } catch { return []; } }
+      const key = q.toLowerCase();
+      const hit = geocodeCache.get(key);
+      if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.list;
+      let list = [];
+      try {
+        const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q + ' Boituva') +
+          '&lat=-23.2833&lon=-47.6722&limit=8';
+        const r = await fetch(url, { headers: { 'User-Agent': 'ViaBoituva/1.0 (app de corridas Boituva/SP)' }, signal: AbortSignal.timeout(8000) });
+        if (r.ok) {
+          const j = await r.json();
+          list = (j.features || []).map(f => {
+            const p = f.properties || {}, c = (f.geometry || {}).coordinates || [];
+            const parts = photonLabel(p);
+            return { name: parts.name, address: parts.address, label: parts.label, lat: +c[1], lng: +c[0] };
+          }).filter(x => Number.isFinite(x.lat) && Number.isFinite(x.lng) && x.label);
+        }
+      } catch {}
+      if (!list.length) {
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=8&countrycodes=br&addressdetails=1&viewbox=-47.80,-23.20,-47.55,-23.38&bounded=0&q=${encodeURIComponent(q + ', Boituva, SP')}`,
+            { headers: { 'User-Agent': 'ViaBoituva/1.0 (app de corridas Boituva/SP)', 'Referer': 'https://via-novo-production-91550f18.up.railway.app/' }, signal: AbortSignal.timeout(8000) });
+          if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+            const j = await r.json();
+            list = (Array.isArray(j) ? j : []).map(x => ({ name: String(x.display_name || '').split(',')[0], address: String(x.display_name || ''), label: x.display_name, lat: +x.lat, lng: +x.lon }))
+              .filter(x => Number.isFinite(x.lat) && Number.isFinite(x.lng));
+          }
+        } catch {}
+      }
+      // Boituva primeiro, sem duplicados
+      const seen = new Set();
+      list = list.filter(x => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+        .sort((a, b) => (/boituva/i.test(b.label) ? 1 : 0) - (/boituva/i.test(a.label) ? 1 : 0)).slice(0, 8);
+      geocodeCache.set(key, { at: Date.now(), list });
+      if (geocodeCache.size > 300) geocodeCache.clear();
+      return list;
+    }
+    async function reverseLabel(lat, lng) {
+      const mock = process.env.VIA_GEOCODE_MOCK_JSON;
+      if (mock) { try { const l = JSON.parse(mock); if (l[0]) return l[0].label; } catch {} }
+      try {
+        const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`,
+          { headers: { 'User-Agent': 'ViaBoituva/1.0 (app de corridas Boituva/SP)' }, signal: AbortSignal.timeout(8000) });
+        if (r.ok) {
+          const j = await r.json();
+          const f = (j.features || [])[0];
+          if (f) return photonLabel(f.properties || {}).label || `${lat}, ${lng}`;
+        }
+      } catch {}
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+          { headers: { 'User-Agent': 'ViaBoituva/1.0 (app de corridas Boituva/SP)', 'Referer': 'https://via-novo-production-91550f18.up.railway.app/' }, signal: AbortSignal.timeout(8000) });
+        if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+          const j = await r.json();
+          if (j.display_name) return j.display_name;
+        }
+      } catch {}
+      return `${(+lat).toFixed(5)}, ${(+lng).toFixed(5)}`;
+    }
+    // ---- geocodificação (Photon/OSM sem chave + reserva Nominatim) ----
     if (method === 'GET' && pathname === '/api/geocode') {
       if(!rateLimit(req,'geocode',60,60000))return sendJson(res,429,{error:'Muitas buscas. Aguarde um minuto.'});
       const q = cleanText(u.searchParams.get('q') || '',120);
       if (q.length < 3) return sendJson(res, 200, []);
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=br&q=${encodeURIComponent(q + ', Boituva, SP')}`, { headers: { 'User-Agent': 'Via/1.0' }, signal: AbortSignal.timeout(8000) });
-      const j = await r.json();
-      return sendJson(res, 200, j.map(x => ({ label: x.display_name, lat: +x.lat, lng: +x.lon })));
+      return sendJson(res, 200, await geocodeSearch(q));
     }
     if (method === 'GET' && pathname === '/api/reverse') {
       const lat = u.searchParams.get('lat'), lng = u.searchParams.get('lng'); if(!validLatLng(lat,lng))return sendJson(res,400,{error:'Coordenadas inválidas.'});
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`, { headers: { 'User-Agent': 'Via/1.0' }, signal: AbortSignal.timeout(8000) });
-      const j = await r.json();
-      return sendJson(res, 200, { label: j.display_name || `${lat}, ${lng}` });
+      return sendJson(res, 200, { label: await reverseLabel(lat, lng) });
     }
     if (method === 'GET' && pathname === '/api/route') {
       const fromLat=+u.searchParams.get('fromLat'), fromLng=+u.searchParams.get('fromLng'),
