@@ -38,9 +38,12 @@
   .driver-sub{color:#5b6572;font-size:14px;font-weight:600}
   .plate{border:2px solid #111;border-radius:8px;padding:4px 10px;font-weight:800;font-size:17px;letter-spacing:.06em;white-space:nowrap}
   .vehicle-row{display:flex;align-items:center;gap:12px;margin-top:12px;background:#f3f5f8;border-radius:14px;padding:8px 12px}
-  .vehicle-art{width:104px;flex:0 0 auto}
+  .vehicle-art{width:124px;flex:0 0 auto}
   .vehicle-art svg{width:100%;height:auto;display:block}
   .vehicle-art img{width:100%;border-radius:10px;display:block}
+  .vehicle-art img.vehicle-cutout-img{aspect-ratio:16/9;object-fit:contain;background:transparent;
+    filter:drop-shadow(0 8px 12px rgba(15,23,42,.28));opacity:0;transition:opacity .25s ease}
+  .vehicle-art img.vehicle-cutout-img.vehicle-cutout-ready{opacity:1}
   .vehicle-main{flex:1;min-width:0}
   .vehicle-title{font-weight:800;font-size:16px}
   .vehicle-sub{color:#5b6572;font-size:13px;font-weight:600}
@@ -181,7 +184,198 @@ function ensurePin(kind, lat, lng) {
   el.className = kind === 'pickup' ? 'pin-pickup' : 'pin-dest';
   return new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lng, lat]).addTo(map);
 }
-function moveCar(lat, lng, heading) {
+// v22: carro NA rota — snap à geometria ativa, heading da rota, interpolação
+// ao longo da polilinha. GPS a >60 m da rota mostra a posição real.
+var ROUTE_SNAP_MAX_M = 60;
+function bearingDegJs(lat1, lng1, lat2, lng2) {
+  var y = Math.sin((lng2 - lng1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
+  var x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+    Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lng2 - lng1) * Math.PI / 180);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function snapToRoute(geometry, lat, lng) {
+  var coords = geometry && geometry.coordinates;
+  if (!coords || coords.length < 2 || lat == null || lng == null) return null;
+  var kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+  var px = lng * kx, py = lat * ky, best = null, along = 0;
+  for (var i = 0; i < coords.length - 1; i++) {
+    var ax = coords[i][0] * kx, ay = coords[i][1] * ky;
+    var bx = coords[i + 1][0] * kx, by = coords[i + 1][1] * ky;
+    var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy, segLen = Math.sqrt(len2);
+    var t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    var sx = ax + dx * t, sy = ay + dy * t, dist = Math.hypot(px - sx, py - sy);
+    if (!best || dist < best.distanceM) best = { lat: sy / ky, lng: sx / kx, distanceM: dist,
+      segIndex: i, t: t, alongM: along + segLen * t,
+      heading: bearingDegJs(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]) };
+    along += segLen;
+  }
+  if (best) best.totalM = along;
+  return best;
+}
+function routePathPoints(geometry, fromPos, toSnap) {
+  var coords = geometry && geometry.coordinates;
+  if (!coords || coords.length < 2 || !fromPos || !toSnap) return null;
+  var fromSnap = snapToRoute(geometry, fromPos.lat, fromPos.lng);
+  if (!fromSnap || fromSnap.distanceM > ROUTE_SNAP_MAX_M) return null;
+  if (toSnap.alongM < fromSnap.alongM - 8) return null;
+  var pts = [{ lat: fromSnap.lat, lng: fromSnap.lng, heading: fromSnap.heading }];
+  for (var i = fromSnap.segIndex + 1; i <= toSnap.segIndex; i++)
+    pts.push({ lat: coords[i][1], lng: coords[i][0] });
+  pts.push({ lat: toSnap.lat, lng: toSnap.lng, heading: toSnap.heading });
+  var total = 0;
+  for (var j = 0; j < pts.length; j++) {
+    if (j > 0) total += Math.hypot((pts[j].lat - pts[j - 1].lat) * 110540,
+      (pts[j].lng - pts[j - 1].lng) * 111320 * Math.cos(pts[j].lat * Math.PI / 180));
+    pts[j].cumM = total;
+    if (j < pts.length - 1) pts[j].heading = bearingDegJs(pts[j].lat, pts[j].lng, pts[j + 1].lat, pts[j + 1].lng);
+  }
+  pts[pts.length - 1].heading = toSnap.heading;
+  return total > 0.5 ? { points: pts, totalM: total } : null;
+}
+function pointAlongPath(path, distM) {
+  var pts = path.points;
+  if (distM <= 0) return pts[0];
+  for (var i = 1; i < pts.length; i++) {
+    if (distM <= pts[i].cumM || i === pts.length - 1) {
+      var seg = pts[i].cumM - pts[i - 1].cumM;
+      var t = seg > 0 ? Math.max(0, Math.min(1, (distM - pts[i - 1].cumM) / seg)) : 1;
+      return { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * t,
+        lng: pts[i - 1].lng + (pts[i].lng - pts[i - 1].lng) * t, heading: pts[i - 1].heading };
+    }
+  }
+  return pts[pts.length - 1];
+}
+function resolveCarOnRoute(geometry, lat, lng, heading) {
+  var snap = snapToRoute(geometry, lat, lng);
+  if (snap && snap.distanceM <= ROUTE_SNAP_MAX_M)
+    return { lat: snap.lat, lng: snap.lng, heading: snap.heading, snap: snap, onRoute: true };
+  return { lat: lat, lng: lng, heading: heading || 0, snap: null, onRoute: false };
+}
+// v22: cutout real sem fundo pintado na cor cadastrada (mesmo algoritmo do app).
+var VEHICLE_COLOR_HEX = { Branco:'#f4f6f8', Preto:'#15181d', Prata:'#c8ccd2', Cinza:'#777d87',
+  Vermelho:'#b91c1c', Azul:'#1d4ed8', Verde:'#15803d', Amarelo:'#eab308', Laranja:'#ea580c',
+  Marrom:'#795548', Bege:'#d6c7a8', Vinho:'#7f1d2d', Dourado:'#c9a227', Roxo:'#6d28d9' };
+function vehicleSlug(v) {
+  return String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function smoothstepJs(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+var cutoutLoads = {}, cutoutCache = {};
+function loadCutoutBrand(brandSlug) {
+  if (window.__VIA_CUTOUTS && window.__VIA_CUTOUTS[brandSlug]) return Promise.resolve(window.__VIA_CUTOUTS[brandSlug]);
+  if (cutoutLoads[brandSlug]) return cutoutLoads[brandSlug];
+  cutoutLoads[brandSlug] = new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = '/vehicles-cutout/' + brandSlug + '.js';
+    s.onload = function () {
+      var data = window.__VIA_CUTOUTS && window.__VIA_CUTOUTS[brandSlug];
+      if (data) resolve(data); else reject(new Error('cutout vazio'));
+    };
+    s.onerror = function () { reject(new Error('cutout não carregou')); };
+    document.head.appendChild(s);
+  });
+  return cutoutLoads[brandSlug];
+}
+function recolorCutout(entry, colorHex) {
+  return new Promise(function (resolve) {
+    var n = parseInt(String(colorHex || '').replace('#', ''), 16);
+    if (!entry || !entry.img || !isFinite(n)) return resolve(entry && entry.img || null);
+    var target = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    var img = new Image();
+    var maskImg = entry.mask ? new Image() : null;
+    var loaded = 0, need = maskImg ? 2 : 1;
+    function onLoad() { if (++loaded >= need) paint(); }
+    img.onload = onLoad;
+    if (maskImg) { maskImg.onload = onLoad; maskImg.onerror = onLoad; maskImg.src = entry.mask; }
+    img.onerror = function () { resolve(null); };
+    img.src = entry.img;
+    function paint() {
+      try {
+        var canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        var ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        var data = ctx.getImageData(0, 0, canvas.width, canvas.height), px = data.data;
+        var maskPx = null;
+        if (maskImg && maskImg.naturalWidth) {
+          var mc = document.createElement('canvas');
+          mc.width = canvas.width; mc.height = canvas.height;
+          var mctx = mc.getContext('2d', { willReadFrequently: true });
+          mctx.drawImage(maskImg, 0, 0, canvas.width, canvas.height);
+          maskPx = mctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        }
+        var body = entry.body || { hue: 0, sat: 0, lum: 0.45, neutral: true };
+        var bodyL = Math.max(0.08, body.lum || 0.45);
+        for (var i = 0; i < px.length; i += 4) {
+          if (px[i + 3] < 12) continue;
+          var r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
+          var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          var l = (mx + mn) / 2, d = mx - mn;
+          var s = d; // croma
+          var hue = 0;
+          if (d > 0) {
+            if (mx === r) hue = 60 * (((g - b) / d) % 6);
+            else if (mx === g) hue = 60 * ((b - r) / d + 2);
+            else hue = 60 * ((r - g) / d + 4);
+            if (hue < 0) hue += 360;
+          }
+          var wgt;
+          if (body.neutral) wgt = 1 - smoothstepJs(0.07, 0.16, s);
+          else {
+            var hd = Math.abs(hue - (body.hue || 0)) % 360;
+            if (hd > 180) hd = 360 - hd;
+            wgt = Math.max((1 - smoothstepJs(30, 58, hd)) * smoothstepJs(0.025, 0.08, s), (1 - smoothstepJs(0.07, 0.16, s)) * 0.92);
+          }
+          wgt *= smoothstepJs(bodyL - 0.40, bodyL - 0.17, l);
+          wgt *= 1 - smoothstepJs(bodyL + 0.46, bodyL + 0.66, l);
+          wgt *= smoothstepJs(0.03, 0.085, l);
+          if (l > 0.93 && s < 0.05) wgt *= 0.3;
+          if (maskPx) wgt = maskPx[i] / 255;
+          if (wgt <= 0.01) continue;
+          var shade = Math.pow(Math.max(0.15, Math.min(2.0, l / bodyL)), 0.62);
+          var or_ = target[0] * shade, og = target[1] * shade, ob = target[2] * shade;
+          if (shade > 1) {
+            var k = Math.min(0.45, (shade - 1) * 0.55);
+            or_ += (1 - or_) * k; og += (1 - og) * k; ob += (1 - ob) * k;
+          }
+          px[i] = Math.round(255 * (r + (Math.min(1, or_) - r) * wgt));
+          px[i + 1] = Math.round(255 * (g + (Math.min(1, og) - g) * wgt));
+          px[i + 2] = Math.round(255 * (b + (Math.min(1, ob) - b) * wgt));
+        }
+        ctx.putImageData(data, 0, 0);
+        resolve(canvas.toDataURL('image/webp', 0.92));
+      } catch (e) { resolve(entry.img); }
+    }
+  });
+}
+function hydrateVehicleCutout(img) {
+  if (!img || img.dataset.cutoutDone) return;
+  img.dataset.cutoutDone = '1';
+  var brand = img.dataset.cutoutBrand, model = img.dataset.cutoutModel;
+  var colorHex = img.dataset.cutoutColorhex || VEHICLE_COLOR_HEX[img.dataset.cutoutColor || ''] || '';
+  function fallback() {
+    img.classList.remove('vehicle-cutout-img');
+    img.onerror = function () { this.style.display = 'none'; };
+    if (img.dataset.photoFallback) img.src = img.dataset.photoFallback;
+  }
+  loadCutoutBrand(brand).then(function (models) {
+    var entry = models && models[model];
+    if (!entry || !entry.img) return fallback();
+    var key = brand + '/' + model + '/' + (colorHex || 'orig');
+    if (cutoutCache[key]) { img.src = cutoutCache[key]; img.classList.add('vehicle-cutout-ready'); return; }
+    (colorHex ? recolorCutout(entry, colorHex) : Promise.resolve(entry.img)).then(function (url) {
+      if (!url) return fallback();
+      cutoutCache[key] = url;
+      img.src = url;
+      img.classList.add('vehicle-cutout-ready');
+    });
+  }).catch(fallback);
+}
+function moveCar(lat, lng, heading, geometry) {
+  // v22: snap na rota ativa (<=60 m) + animação ao longo da polilinha.
+  var resolved = resolveCarOnRoute(geometry, lat, lng, heading);
+  lat = resolved.lat; lng = resolved.lng; heading = resolved.heading;
   if (!carMarker) {
     var el = document.createElement('div');
     el.className = 'car-marker';
@@ -195,15 +389,26 @@ function moveCar(lat, lng, heading) {
     return;
   }
   var from = lastPos, to = { lat: lat, lng: lng };
+  var path = resolved.onRoute ? routePathPoints(geometry, from, resolved.snap) : null;
   var hFrom = lastHeading, hTo = heading == null ? hFrom : heading;
   var dh = ((hTo - hFrom + 540) % 360) - 180; // menor ângulo
   var t0 = performance.now(), dur = 2200;
   if (anim) cancelAnimationFrame(anim);
   function frame(t) {
     var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 2);
-    var cur = { lat: from.lat + (to.lat - from.lat) * e, lng: from.lng + (to.lng - from.lng) * e };
+    var cur, curHeading;
+    if (path) {
+      var p = pointAlongPath(path, path.totalM * e);
+      cur = { lat: p.lat, lng: p.lng };
+      var dhSeg = ((p.heading - hFrom + 540) % 360) - 180;
+      curHeading = hFrom + dhSeg * Math.min(1, e * 1.6);
+      if (k >= 1) curHeading = hTo;
+    } else {
+      cur = { lat: from.lat + (to.lat - from.lat) * e, lng: from.lng + (to.lng - from.lng) * e };
+      curHeading = hFrom + dh * e;
+    }
     carMarker.setLngLat([cur.lng, cur.lat]);
-    carInner.style.transform = 'rotate(' + (hFrom + dh * e) + 'deg)';
+    carInner.style.transform = 'rotate(' + curHeading + 'deg)';
     if (following) map.jumpTo({ center: [cur.lng, cur.lat] });
     if (k < 1) anim = requestAnimationFrame(frame);
     else { lastPos = to; lastHeading = hTo; }
@@ -236,16 +441,26 @@ function render(j, expired) {
     var v = d.vehicle || {};
     var vTitle = [v.brand, v.model, v.year].filter(Boolean).join(' ') || d.carModel || 'Veículo';
     var rating = d.ratingsCount ? '★ ' + Number(d.rating).toFixed(2).replace('.', ',') + ' (' + d.ratingsCount + ')' : 'Motorista parceiro Via';
-    box.innerHTML =
-      '<div class="driver-row"><span class="avatar">' + (d.photoUrl ? '<img alt="" src="' + esc(d.photoUrl) + '">' : esc(initials(d.name))) + '</span>'
-      + '<span class="driver-main"><span class="driver-name">' + esc(d.name) + '</span>'
-      + '<span class="driver-sub" style="display:block">' + esc(rating) + '</span></span>'
-      + '<span class="plate">' + esc(v.plate || d.plate || '') + '</span></div>'
-      + '<div class="vehicle-row"><span class="vehicle-art">'
-      + '<img class="vehicle-photo-real" alt="Foto do veículo" src="' + esc(v.photo || d.carPhotoUrl || '') + '" onerror="this.style.display=\'none\'">' + '</span>'
-      + '<span class="vehicle-main"><span class="vehicle-title">' + esc(vTitle) + (v.color ? ' · ' + esc(v.color) : '') + '</span>'
-      + '<span class="vehicle-sub" style="display:block">Confira o carro e a placa antes de entrar · Foto: Wikimedia Commons</span></span></div>';
-  } else box.innerHTML = '';
+    var sig = [d.name, rating, v.brand, v.model, v.year, v.color, v.plate || d.plate].join('|');
+    if (sig !== window.__lastDriverSig) {
+      window.__lastDriverSig = sig;
+      box.innerHTML =
+        '<div class="driver-row"><span class="avatar">' + (d.photoUrl ? '<img alt="" src="' + esc(d.photoUrl) + '">' : esc(initials(d.name))) + '</span>'
+        + '<span class="driver-main"><span class="driver-name">' + esc(d.name) + '</span>'
+        + '<span class="driver-sub" style="display:block">' + esc(rating) + '</span></span>'
+        + '<span class="plate">' + esc(v.plate || d.plate || '') + '</span></div>'
+        + '<div class="vehicle-row"><span class="vehicle-art">'
+        + '<img class="vehicle-photo-real vehicle-cutout-img" alt="Foto do veículo"'
+        + ' data-cutout-brand="' + esc(vehicleSlug(v.brand)) + '"'
+        + ' data-cutout-model="' + esc(vehicleSlug(v.model)) + '"'
+        + ' data-cutout-color="' + esc(v.color || '') + '"'
+        + ' data-cutout-colorhex="' + esc(v.colorHex || '') + '"'
+        + ' data-photo-fallback="' + esc(v.photo || d.carPhotoUrl || '') + '"></span>'
+        + '<span class="vehicle-main"><span class="vehicle-title">' + esc(vTitle) + (v.color ? ' · ' + esc(v.color) : '') + '</span>'
+        + '<span class="vehicle-sub" style="display:block">Confira o carro e a placa antes de entrar · Foto: Wikimedia Commons</span></span></div>';
+      hydrateVehicleCutout(box.querySelector('img[data-cutout-brand]'));
+    }
+  } else { box.innerHTML = ''; window.__lastDriverSig = ''; }
   var chips = [];
   if (ride.categoryName) chips.push('<span class="chip gray">Via ' + esc(ride.categoryName) + '</span>');
   if (ride.payment) chips.push('<span class="chip">' + esc(PAYMENTS[ride.payment] || ride.payment) + '</span>');
@@ -256,7 +471,8 @@ function render(j, expired) {
   if (ride.fromLat != null && !pickupPin) pickupPin = ensurePin('pickup', ride.fromLat, ride.fromLng);
   if (ride.toLat != null && !destPin) destPin = ensurePin('dest', ride.toLat, ride.toLng);
   if (map.loaded()) { setLine('trip', j.tripGeometry); setLine('route', j.routeGeometry || j.tripGeometry); }
-  if (d && d.lat != null && d.lng != null) moveCar(d.lat, d.lng, j.heading != null ? j.heading : d.heading);
+  if (d && d.lat != null && d.lng != null)
+    moveCar(d.lat, d.lng, j.heading != null ? j.heading : d.heading, j.routeGeometry || j.tripGeometry);
   else if (ride.fromLat != null && !lastPos) map.easeTo({ center: [ride.fromLng, ride.fromLat], zoom: 16, duration: 600 });
 }
 async function tick() {

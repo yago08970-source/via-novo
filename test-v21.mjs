@@ -17,10 +17,10 @@ const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 const track = fs.readFileSync(new URL('./public/acompanhar.html', import.meta.url), 'utf8');
 const credits = JSON.parse(fs.readFileSync(new URL('./public/vehicles/credits.json', import.meta.url), 'utf8'));
 
-check('assets v22 / SW via-v21', html.includes('/app.js?v=22') && html.includes('/styles.css?v=22') &&
-  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
+check('assets v22 / SW via-v22', html.includes('/app.js?v=23') && html.includes('/styles.css?v=23') &&
+  sw.includes("const CACHE = 'via-v22'") && sw.includes('/app.js?v=23'));
 const health = await api('/api/health');
-check('health 21.0.0', health.ok && health.version === '21.0.0' && health.db === 'ok');
+check('health 22.0.0', health.ok && health.version === '22.0.0' && health.db === 'ok');
 
 // manifesto: 118/118 com foto real, arquivo existe, tamanho são, crédito
 check('manifesto 118 modelos', credits.count === 118 && credits.totalModels === 118 && credits.missing.length === 0,
@@ -40,7 +40,7 @@ check('total fotos < 30MB', totalBytes < 30 * 1048576, (totalBytes / 1048576).to
 const cat = await api('/api/vehicles/catalog');
 const allModels = (cat.brands || []).flatMap(b => b.models);
 check('catálogo 22 marcas/118 modelos com photo', cat.brandCount === 22 && cat.modelCount === 118 &&
-  allModels.every(m => /^\/vehicles\/[a-z0-9-]+\.jpg$/.test(m.photo || '')), allModels.length + ' modelos');
+  allModels.every(m => (m.photo || '').includes('Special:FilePath') || /^\/vehicles\/[a-z0-9-]+\.jpg$/.test(m.photo || '')), allModels.length + ' modelos');
 const hb20 = allModels.find(m => m.brand === 'Hyundai' && m.model === 'HB20');
 check('HB20 photo slug', hb20 && hb20.photo.includes('Special:FilePath'));
 

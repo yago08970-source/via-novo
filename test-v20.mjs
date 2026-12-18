@@ -15,10 +15,10 @@ const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'u
 const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 const track = fs.readFileSync(new URL('./public/acompanhar.html', import.meta.url), 'utf8');
 
-check('assets v21 / SW via-v21', html.includes('/app.js?v=22') && html.includes('/styles.css?v=22') &&
-  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
+check('assets v21 / SW via-v22', html.includes('/app.js?v=23') && html.includes('/styles.css?v=23') &&
+  sw.includes("const CACHE = 'via-v22'") && sw.includes('/app.js?v=23'));
 const health = await api('/api/health');
-check('health 21.0.0', health.ok && health.version === '21.0.0' && health.db === 'ok');
+check('health 22.0.0', health.ok && health.version === '22.0.0' && health.db === 'ok');
 
 // página acompanhar: estrutura profissional, zero inglês cru de status
 check('acompanhar: títulos PT por estado', ['Localizando o motorista parceiro', 'Motorista a caminho',

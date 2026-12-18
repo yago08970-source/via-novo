@@ -728,3 +728,24 @@ Assets `v18`, service worker `via-v17`, versão `17.0.0`, teste
   mostram a foto real do modelo + placa/cor/modelo; desenho só como reserva
   se a foto falhar. Crédito discreto "Foto: Wikimedia Commons".
 - Assets v22, SW via-v21, health 21.0.0. Testes: test-v21.mjs.
+
+## v22 — carro na rota + foto recortada na cor cadastrada
+- Marcador do motorista (passageiro, motorista e `/acompanhar`) com **snap à
+  geometria da rota ativa**: projeção no segmento mais próximo, heading pela
+  direção da rota e interpolação **ao longo da polilinha** (vira nas esquinas,
+  sem cortar quarteirão). GPS a mais de 60 m da rota mostra a posição real.
+- Foto do veículo vira **cutout real sem fundo**: os 118 modelos recortados
+  das fotos Wikimedia (rembg/isnet + alpha matting, WebP transparente 800 px,
+  carro ~92% da largura, sombra suave via CSS), embutidos em base64 em
+  `public/vehicles-cutout/<marca>.js` com lazy load só da marca necessária
+  (push de código é texto e não carrega JPG/WebP binário).
+- **Cor bate com o cadastro**: cada cutout traz máscara da carroceria
+  pré-computada (segmentação offline que separa vidro/pneu/grade/farol) e o
+  app pinta a carroceria em canvas na cor cadastrada preservando
+  luz/sombra/reflexo, com cache por modelo+cor. Vale no cartão do passageiro,
+  `/acompanhar`, tela Veículos e prévia do cadastro. Fallback: foto original.
+  Crédito "Foto: Wikimedia Commons" mantido.
+- Geração reproduzível: `.venv-bg/bin/python qa-v22/gen_cutouts.py [marcas]`
+  (rembg em venv local; máscara em `qa-v22/body_mask.py`); QA visual em
+  `qa-v22/amostras.png`. Assets v23, SW via-v22, health 22.0.0.
+  Testes: test-v22.mjs.

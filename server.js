@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS vehicle_costs (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 `);
 db.prepare("INSERT OR IGNORE INTO categories (id,name,multiplier,description,active) VALUES (5,'Entrega',110,'Encomenda com código de coleta e entrega',0)").run();
 db.prepare('UPDATE categories SET active=0 WHERE id=5').run(); // entrega não aparece como categoria de corrida
-const VIA_VERSION='21.0.0'; const SERVER_STARTED_AT=Date.now();
+const VIA_VERSION='22.0.0'; const SERVER_STARTED_AT=Date.now();
 
 // Categorias novas (seed se não existirem)
 db.prepare("INSERT OR IGNORE INTO categories (id, name, multiplier, description) VALUES (3, 'SUV', 180, 'Veículo maior, até 6 lugares')").run();
@@ -365,6 +365,7 @@ const VEHICLE_CATALOG = VEHICLE_CATALOG_RAW.map(([brand, models]) => ({
   brand,
   models: models.map(([model, bodyType, seats, category, yearStart, yearEnd]) => ({
     brand, model, bodyType, seats, category, photo: vehiclePhotoUrl(brand, model),
+    cutout: '/vehicles-cutout/' + vehiclePhotoSlug(brand) + '.js', cutoutKey: vehiclePhotoSlug(model),
     yearStart: Math.max(2012, yearStart), yearEnd: Math.min(2026, yearEnd),
   })),
 }));
@@ -412,6 +413,7 @@ function vehicleRowOut(v) {
     color: v.color || '', colorHex: v.colorHex || vehicleColorHex(v.color), plate: v.plate || '',
     bodyType: v.bodyType || 'hatch', seats: v.seats || 5, category: v.category || 'Econômico',
     services: v.services || 'Viagens + Entrega', active: !!v.active, photo: vehiclePhotoUrl(v.brand, v.model),
+    cutout: v.brand ? '/vehicles-cutout/' + vehiclePhotoSlug(v.brand) + '.js' : null, cutoutKey: vehiclePhotoSlug(v.model),
     photoCredit: 'Foto: Wikimedia Commons',
     label: [v.year, v.brand, v.model].filter(Boolean).join(' ') || v.model || 'Veículo' };
 }
@@ -1786,7 +1788,7 @@ const server = http.createServer(async (req, res) => {
       html = html.replace(/<title>[^<]*<\/title>/, '<title>' + cfg.title + '</title>');
       html = html.replace(/href="\/manifest[^"]*\.webmanifest"/, 'href="' + cfg.manifest + '"');
       html = html.replace(/name="theme-color" content="[^"]*"/, 'name="theme-color" content="' + cfg.theme + '"');
-      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=22').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=22');
+      html = html.replace(/\/app\.js\?v=\d+/g, '/app.js?v=23').replace(/\/styles\.css\?v=\d+/g, '/styles.css?v=23');
       html = html.replace('</head>', '<script>window.__VIA_APP__=' + JSON.stringify(cfg.app) + ';</script></head>');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(html);
@@ -1794,7 +1796,7 @@ const server = http.createServer(async (req, res) => {
     const mAppSw = pathname.match(/^\/(passageiro|motorista|admin)\/sw\.js$/);
     if (method === 'GET' && mAppSw) {
       const appName = mAppSw[1];
-      const shell = ['/' + appName, '/styles.css?v=22', '/app.js?v=22', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+      const shell = ['/' + appName, '/styles.css?v=23', '/app.js?v=23', '/manifest-' + appName + '.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
       const sw = "// Service worker Via " + appName + " (escopo próprio, app instalável separado)\n"
         + "const CACHE='via-" + appName + "-v13';const SHELL=" + JSON.stringify(shell) + ";\n"
         + "self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())));\n"

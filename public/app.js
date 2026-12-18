@@ -1856,28 +1856,126 @@ function makeCarIcon(heading, size, opts) {
   });
 }
 function shortestAngle(a, b) { let d = (b - a) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
+// v22: carro NA rota — projeta a posição do GPS no segmento mais próximo da
+// geometria ativa (snap), heading pela direção da rota e interpolação ao longo
+// da polilinha (sem cortar quarteirão). GPS a >60 m da rota = posição real.
+const ROUTE_SNAP_MAX_M = 60;
+function routeCoords(geometry) {
+  const c = geometry && geometry.coordinates;
+  return Array.isArray(c) && c.length > 1 ? c : null;
+}
+function bearingDegJs(lat1, lng1, lat2, lng2) {
+  const y = Math.sin((lng2 - lng1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
+  const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+    Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lng2 - lng1) * Math.PI / 180);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+// Projeção equiretangular local (metros) — precisa o bastante em escala urbana.
+function snapToRoute(geometry, lat, lng) {
+  const coords = routeCoords(geometry);
+  if (!coords || lat == null || lng == null) return null;
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+  const px = lng * kx, py = lat * ky;
+  let best = null, along = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const ax = coords[i][0] * kx, ay = coords[i][1] * ky;
+    const bx = coords[i + 1][0] * kx, by = coords[i + 1][1] * ky;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const segLen = Math.sqrt(len2);
+    let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const sx = ax + dx * t, sy = ay + dy * t;
+    const dist = Math.hypot(px - sx, py - sy);
+    if (!best || dist < best.distanceM) {
+      best = { lat: sy / ky, lng: sx / kx, distanceM: dist, segIndex: i, t,
+        alongM: along + segLen * t,
+        heading: bearingDegJs(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]) };
+    }
+    along += segLen;
+  }
+  if (best) best.totalM = along;
+  return best;
+}
+// Caminho de animação: vértices da rota entre a posição atual exibida e o alvo
+// (ambos projetados), para o carro virar nas esquinas em vez de cortar reto.
+function routePathPoints(geometry, fromPos, toSnap) {
+  const coords = routeCoords(geometry);
+  if (!coords || !fromPos || !toSnap) return null;
+  const fromSnap = snapToRoute(geometry, fromPos.lat, fromPos.lng);
+  if (!fromSnap || fromSnap.distanceM > ROUTE_SNAP_MAX_M) return null;
+  if (toSnap.alongM < fromSnap.alongM - 8) return null; // alvo atrás: não volta pela rota
+  const pts = [{ lat: fromSnap.lat, lng: fromSnap.lng, heading: fromSnap.heading }];
+  for (let i = fromSnap.segIndex + 1; i <= toSnap.segIndex; i++)
+    pts.push({ lat: coords[i][1], lng: coords[i][0] });
+  pts.push({ lat: toSnap.lat, lng: toSnap.lng, heading: toSnap.heading });
+  // headings por segmento + comprimentos acumulados
+  let total = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (i > 0) total += Math.hypot((pts[i].lat - pts[i - 1].lat) * 110540,
+      (pts[i].lng - pts[i - 1].lng) * 111320 * Math.cos(pts[i].lat * Math.PI / 180));
+    pts[i].cumM = total;
+    if (i < pts.length - 1)
+      pts[i].heading = bearingDegJs(pts[i].lat, pts[i].lng, pts[i + 1].lat, pts[i + 1].lng);
+  }
+  pts[pts.length - 1].heading = toSnap.heading;
+  return total > 0.5 ? { points: pts, totalM: total } : null;
+}
+function pointAlongPath(path, distM) {
+  const pts = path.points;
+  if (distM <= 0) return pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    if (distM <= pts[i].cumM || i === pts.length - 1) {
+      const seg = pts[i].cumM - pts[i - 1].cumM;
+      const t = seg > 0 ? Math.max(0, Math.min(1, (distM - pts[i - 1].cumM) / seg)) : 1;
+      return { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * t,
+        lng: pts[i - 1].lng + (pts[i].lng - pts[i - 1].lng) * t,
+        heading: pts[i - 1].heading };
+    }
+  }
+  return pts[pts.length - 1];
+}
+// Resolve a posição exibida: snap na rota se perto (<=60 m), senão GPS real.
+function resolveCarOnRoute(geometry, lat, lng, heading) {
+  const snap = snapToRoute(geometry, lat, lng);
+  if (snap && snap.distanceM <= ROUTE_SNAP_MAX_M)
+    return { lat: snap.lat, lng: snap.lng, heading: snap.heading, snap, onRoute: true };
+  return { lat, lng, heading: heading || 0, snap: null, onRoute: false };
+}
 // Move o marcador suavemente (interpolação ~2s), sem teleportar.
-function animateHolderTo(holder, lat, lng, heading) {
+// v22: com geometria da rota, anda AO LONGO da polilinha (vira nas esquinas).
+function animateHolderTo(holder, lat, lng, heading, geometry) {
   if (!holder || !holder.marker) return;
-  const target = { lat, lng, heading: heading || 0 };
+  const resolved = geometry ? resolveCarOnRoute(geometry, lat, lng, heading)
+    : { lat, lng, heading: heading || 0, snap: null, onRoute: false };
+  const target = { lat: resolved.lat, lng: resolved.lng, heading: resolved.heading };
   if (!holder.cur) {
     holder.cur = target;
-    if (holder.marker.setLngLat) holder.marker.setLngLat([lng, lat]);
-    else if (holder.marker.setLatLng) holder.marker.setLatLng([lat, lng]);
+    if (holder.marker.setLngLat) holder.marker.setLngLat([target.lng, target.lat]);
+    else if (holder.marker.setLatLng) holder.marker.setLatLng([target.lat, target.lng]);
     setCarRotation(holder, target.heading);
     return;
   }
   const fromPos = { ...holder.cur };
+  const path = resolved.onRoute ? routePathPoints(geometry, fromPos, resolved.snap) : null;
   const t0 = performance.now(), dur = 2000;
   if (holder.raf) cancelAnimationFrame(holder.raf);
   const step = nowMs => {
     const k = Math.min(1, (nowMs - t0) / dur);
     const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    const cur = {
-      lat: fromPos.lat + (target.lat - fromPos.lat) * e,
-      lng: fromPos.lng + (target.lng - fromPos.lng) * e,
-      heading: fromPos.heading + shortestAngle(fromPos.heading, target.heading) * e
-    };
+    let cur;
+    if (path) {
+      const p = pointAlongPath(path, path.totalM * e);
+      // heading gira suave para a direção do segmento atual da rota
+      cur = { lat: p.lat, lng: p.lng,
+        heading: fromPos.heading + shortestAngle(fromPos.heading, p.heading) * Math.min(1, e * 1.6) };
+      if (k >= 1) cur.heading = target.heading;
+    } else {
+      cur = {
+        lat: fromPos.lat + (target.lat - fromPos.lat) * e,
+        lng: fromPos.lng + (target.lng - fromPos.lng) * e,
+        heading: fromPos.heading + shortestAngle(fromPos.heading, target.heading) * e
+      };
+    }
     holder.cur = cur;
     if (holder.marker.setLngLat) holder.marker.setLngLat([cur.lng, cur.lat]);
     else if (holder.marker.setLatLng) holder.marker.setLatLng([cur.lat, cur.lng]);
@@ -1965,8 +2063,12 @@ function renderLive(live) {
     const holder = role === 'driver'
       ? ensureOwnPuck(d.lat, d.lng, live.heading || d.heading || 0)
       : ensureCarMarker(d.lat, d.lng, live.heading || d.heading || 0);
-    if (holder) animateHolderTo(holder, d.lat, d.lng, live.heading || d.heading || 0);
-    if (['enroute', 'arriving', 'arrived', 'in_progress'].includes(live.ride.state)) followCamera(d.lat, d.lng, live.heading);
+    // v22: snap na geometria da rota ativa (carro sobre a linha, sem cortar)
+    const routeGeo = live.routeGeometry || routeState.leg || routeState.trip;
+    const onRoute = resolveCarOnRoute(routeGeo, d.lat, d.lng, live.heading || d.heading || 0);
+    if (holder) animateHolderTo(holder, d.lat, d.lng, live.heading || d.heading || 0, routeGeo);
+    if (['enroute', 'arriving', 'arrived', 'in_progress'].includes(live.ride.state))
+      followCamera(onRoute.lat, onRoute.lng, onRoute.heading);
   }
   const etaBig = live.etaMin == null ? '' :
     live.ride.state === 'arriving' ? '<div class="eta-big">Chegando agora</div>' :
@@ -4412,7 +4514,7 @@ async function renderPaxAccountV16(){
       row('pin','Gerenciar conta do Via','','scrollToHeading(\'Configurações\')') +
       row('info','Jurídico','','showPaxTab(\'help\')') +
     '</nav>' +
-    '<p class="pax-version">Via v21.0.0</p>';
+    '<p class="pax-version">Via v22.0.0</p>';
 }
 function openPaxInfo(title, text){ toast(title + ': ' + text); }
 
@@ -4435,19 +4537,178 @@ function vehiclePhotoSlug(v) {
   return String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
-// v21: foto REAL do modelo (Wikimedia Commons). Desenho só se não houver foto.
+// v22: foto REAL recortada sem fundo (cutout WebP transparente por marca,
+// lazy load) pintada em tempo real na cor cadastrada (canvas). Fallback:
+// foto original com fundo se o cutout falhar. Crédito Wikimedia mantido.
+const __cutoutBrandLoads = {};
+const __cutoutRecolorCache = {};
+function vehicleCutoutBrandSlug(v) { return vehiclePhotoSlug(v && v.brand); }
+function vehicleCutoutModelSlug(v) { return vehiclePhotoSlug(v && v.model); }
 function vehiclePhotoHtml(v, opts) {
   opts = opts || {};
   const photo = (v && v.photo) || (v && v.brand && v.model
     ? '/vehicles/' + vehiclePhotoSlug(v.brand) + '-' + vehiclePhotoSlug(v.model) + '.jpg' : null);
-  if (!photo) return vehicleIllustrationSvg(v, opts);
-  return '<img class="vehicle-photo" src="' + escHtml(photo) + '" alt="Foto ' +
-    escHtml(vehicleTitleLabel(v)) + '" loading="lazy" onerror="this.outerHTML=window.__vehFallback(this)">';
+  if (!photo || !v || !v.brand || !v.model) return vehicleIllustrationSvg(v, opts);
+  const colorHex = (v && v.colorHex) || VEHICLE_COLOR_HEX[(v && v.color) || ''] || '';
+  return '<img class="vehicle-photo vehicle-cutout-img" alt="Foto ' + escHtml(vehicleTitleLabel(v)) + '"' +
+    ' data-cutout-brand="' + escHtml(vehicleCutoutBrandSlug(v)) + '"' +
+    ' data-cutout-model="' + escHtml(vehicleCutoutModelSlug(v)) + '"' +
+    ' data-cutout-color="' + escHtml(v.color || '') + '"' +
+    ' data-cutout-colorhex="' + escHtml(colorHex) + '"' +
+    ' data-photo-fallback="' + escHtml(photo) + '" loading="lazy">';
 }
 window.__vehFallback = function (img) {
   const d = document.createElement('div'); d.className = 'vehicle-photo-fallback';
   d.textContent = 'Foto do veículo indisponível'; return d.outerHTML;
 };
+function loadCutoutBrand(brandSlug) {
+  if (window.__VIA_CUTOUTS && window.__VIA_CUTOUTS[brandSlug]) return Promise.resolve(window.__VIA_CUTOUTS[brandSlug]);
+  if (__cutoutBrandLoads[brandSlug]) return __cutoutBrandLoads[brandSlug];
+  __cutoutBrandLoads[brandSlug] = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/vehicles-cutout/' + brandSlug + '.js';
+    s.onload = () => {
+      const data = window.__VIA_CUTOUTS && window.__VIA_CUTOUTS[brandSlug];
+      data ? resolve(data) : reject(new Error('cutout vazio'));
+    };
+    s.onerror = () => reject(new Error('cutout não carregou'));
+    document.head.appendChild(s);
+  });
+  return __cutoutBrandLoads[brandSlug];
+}
+function smoothstepJs(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+function hexToRgb01(hex) {
+  const n = parseInt(String(hex || '').replace('#', ''), 16);
+  if (!Number.isFinite(n)) return null;
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+// Pinta a carroceria do cutout na cor alvo preservando luz/sombra/reflexo.
+// Peso = máscara da carroceria pré-computada (entry.mask: segmentação
+// offline que separa vidro/pneu/grade/farol); sem máscara, heurística por
+// cor dominante (meta). Retorna dataURL ou null.
+function recolorCutoutToDataUrl(entry, colorHex) {
+  return new Promise(resolve => {
+    const target = hexToRgb01(colorHex);
+    if (!entry || !entry.img || !target) return resolve(entry && entry.img || null);
+    const img = new Image();
+    const maskImg = entry.mask ? new Image() : null;
+    let loaded = 0;
+    const need = maskImg ? 2 : 1;
+    const onLoad = () => { if (++loaded >= need) paint(); };
+    img.onload = onLoad;
+    if (maskImg) { maskImg.onload = onLoad; maskImg.onerror = onLoad; maskImg.src = entry.mask; }
+    img.onerror = () => resolve(null);
+    img.src = entry.img;
+    function paint() {
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, w, h);
+        const px = data.data;
+        let maskPx = null;
+        if (maskImg && maskImg.naturalWidth) {
+          const mc = document.createElement('canvas');
+          mc.width = w; mc.height = h;
+          const mctx = mc.getContext('2d', { willReadFrequently: true });
+          mctx.drawImage(maskImg, 0, 0, w, h);
+          maskPx = mctx.getImageData(0, 0, w, h).data;
+        }
+        const body = entry.body || { hue: 0, sat: 0, lum: 0.45, neutral: true };
+        const bodyL = Math.max(0.08, body.lum || 0.45);
+        for (let i = 0; i < px.length; i += 4) {
+          const a = px[i + 3];
+          if (a < 12) continue;
+          const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          const l = (mx + mn) / 2, d = mx - mn;
+          const s = d; // croma
+          let hue = 0;
+          if (d > 0) {
+            if (mx === r) hue = 60 * (((g - b) / d) % 6);
+            else if (mx === g) hue = 60 * ((b - r) / d + 2);
+            else hue = 60 * ((r - g) / d + 4);
+            if (hue < 0) hue += 360;
+          }
+          let wgt;
+          if (body.neutral) {
+            wgt = 1 - smoothstepJs(0.07, 0.16, s);
+          } else {
+            let hd = Math.abs(hue - (body.hue || 0)) % 360;
+            if (hd > 180) hd = 360 - hd;
+            wgt = Math.max((1 - smoothstepJs(30, 58, hd)) * smoothstepJs(0.025, 0.08, s), (1 - smoothstepJs(0.07, 0.16, s)) * 0.92);
+          }
+          // janela de luminância em torno da carroceria: fora vidro/pneu/grade
+          wgt *= smoothstepJs(bodyL - 0.40, bodyL - 0.17, l);
+          wgt *= 1 - smoothstepJs(bodyL + 0.46, bodyL + 0.66, l);
+          wgt *= smoothstepJs(0.03, 0.085, l); // preto absoluto (pneu/sombra) fica
+          if (l > 0.93 && s < 0.05) wgt *= 0.3; // brilho especular/farol preservado
+          if (maskPx) wgt = maskPx[i] / 255; // máscara pré-computada manda
+          if (wgt <= 0.01) continue;
+          let shade = Math.max(0.15, Math.min(2.0, l / bodyL));
+          shade = Math.pow(shade, 0.62);
+          let or_ = target[0] * shade, og = target[1] * shade, ob = target[2] * shade;
+          if (shade > 1) { // reflexo claro sobre a cor (sem virar chapado)
+            const k = Math.min(0.45, (shade - 1) * 0.55);
+            or_ += (1 - or_) * k; og += (1 - og) * k; ob += (1 - ob) * k;
+          }
+          px[i] = Math.round(255 * (r + (Math.min(1, or_) - r) * wgt));
+          px[i + 1] = Math.round(255 * (g + (Math.min(1, og) - g) * wgt));
+          px[i + 2] = Math.round(255 * (b + (Math.min(1, ob) - b) * wgt));
+        }
+        ctx.putImageData(data, 0, 0);
+        resolve(canvas.toDataURL('image/webp', 0.92));
+      } catch { resolve(entry.img); }
+    }
+  });
+}
+async function hydrateVehicleCutout(img) {
+  if (!img || img.dataset.cutoutDone) return;
+  img.dataset.cutoutDone = '1';
+  const brand = img.dataset.cutoutBrand, model = img.dataset.cutoutModel;
+  const colorHex = img.dataset.cutoutColorhex || VEHICLE_COLOR_HEX[img.dataset.cutoutColor || ''] || '';
+  const cacheKey = brand + '/' + model + '/' + (colorHex || 'orig');
+  if (__cutoutRecolorCache[cacheKey]) { // re-render do poll: sem piscar
+    img.src = __cutoutRecolorCache[cacheKey];
+    img.classList.add('vehicle-cutout-ready');
+    return;
+  }
+  const fallback = () => {
+    img.classList.remove('vehicle-cutout-img');
+    img.onerror = function () { this.outerHTML = window.__vehFallback(this); };
+    if (img.dataset.photoFallback) img.src = img.dataset.photoFallback;
+  };
+  try {
+    const models = await loadCutoutBrand(brand);
+    const entry = models && models[model];
+    if (!entry || !entry.img) return fallback();
+    const key = brand + '/' + model + '/' + (colorHex || 'orig');
+    if (!__cutoutRecolorCache[key])
+      __cutoutRecolorCache[key] = colorHex ? await recolorCutoutToDataUrl(entry, colorHex) : entry.img;
+    const url = __cutoutRecolorCache[key];
+    if (!url) return fallback();
+    img.src = url;
+    img.classList.add('vehicle-cutout-ready');
+  } catch { fallback(); }
+}
+function hydrateVehicleCutouts(root) {
+  (root || document).querySelectorAll('img[data-cutout-brand]:not([data-cutout-done])')
+    .forEach(img => hydrateVehicleCutout(img));
+}
+if (typeof MutationObserver !== 'undefined' && document.body) {
+  new MutationObserver(muts => {
+    for (const m of muts) for (const node of m.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches && node.matches('img[data-cutout-brand]')) hydrateVehicleCutout(node);
+      else if (node.querySelectorAll) hydrateVehicleCutouts(node);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}
 function vehicleShortLabel(v, fallback) {
   if (!v) return fallback || 'Veículo';
   return [v.brand, v.model, v.year].filter(Boolean).join(' ') || fallback || 'Veículo';

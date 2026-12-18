@@ -1628,3 +1628,12 @@ body.driver-mode .pax-vehicle-card b{color:#fff}
 .veh-thumb .vehicle-photo{border-radius:12px}
 .veh-preview .vehicle-photo{border-radius:16px}
 .vehicle-photo-fallback{display:flex;align-items:center;justify-content:center;min-height:90px;background:#e8ecf1;color:#5b6470;font-size:12px;border-radius:12px}
+/* v22 cutout real sem fundo, na cor cadastrada: transparente + sombra suave */
+.vehicle-photo.vehicle-cutout-img{object-fit:contain;background:transparent;aspect-ratio:16/9;
+  filter:drop-shadow(0 10px 14px rgba(15,23,42,.28));opacity:0;transition:opacity .25s ease}
+.vehicle-photo.vehicle-cutout-img.vehicle-cutout-ready{opacity:1}
+.veh-hero .vehicle-cutout-img{aspect-ratio:16/8;padding:10px 6px 2px}
+.pax-vehicle-art{background:transparent;overflow:visible}
+.pax-vehicle-art .vehicle-cutout-img{aspect-ratio:16/9}
+.veh-thumb{background:transparent;overflow:visible}
+.veh-preview .vehicle-cutout-img{padding:8px 4px 0}

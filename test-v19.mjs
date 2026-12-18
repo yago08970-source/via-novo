@@ -16,8 +16,8 @@ const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'u
 const css = fs.readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
 
-check('assets v20 / SW via-v21', html.includes('/app.js?v=22') && html.includes('/styles.css?v=22') &&
-  sw.includes("const CACHE = 'via-v21'") && sw.includes('/app.js?v=22'));
+check('assets v20 / SW via-v22', html.includes('/app.js?v=23') && html.includes('/styles.css?v=23') &&
+  sw.includes("const CACHE = 'via-v22'") && sw.includes('/app.js?v=23'));
 
 // catálogo
 const cat = await api('/api/vehicles/catalog');
@@ -58,7 +58,7 @@ check('admin lista veículo completo', appJs.includes('vehicleTitleLabel(d.vehic
 
 // fluxo real: cadastro com catálogo (HB20 2018 branco, igual print)
 const health = await api('/api/health');
-check('health 19.0.0', health.ok && health.version === '21.0.0' && health.db === 'ok');
+check('health 19.0.0', health.ok && health.version === '22.0.0' && health.db === 'ok');
 let d = await api('/api/drivers/register', 'POST', { name: 'Motorista V19', phone: '15999991901', email: 'v19@teste.com',
   password: 'senha123', cpf: '11122233377', cnh: '12345678903',
   vehicleBrand: 'Hyundai', vehicleModel: 'HB20', vehicleYear: 2018, vehicleColor: 'Branco', plate: 'V19A19' });
